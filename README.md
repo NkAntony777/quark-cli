@@ -30,7 +30,18 @@ npm config set cache D:\npm-cache
 
 夸克的 Web API 用**纯 Cookie** 鉴权（无 Bearer Token）。登录态在浏览器里产生，本 CLI 只消费。
 
-**可复现的步骤（推荐）**
+**方式 A · 扫码登录（本 CLI 自带）**
+
+```powershell
+$env:QUARK_CONFIG_DIR = "<repo>\.secrets"
+node <repo>\bin\quark.js login --qr
+```
+
+会弹出一个**专用 Chrome 窗口**（独立 profile，落在 D 盘，不影响你正在用的浏览器），
+用夸克 APP 扫码即可；登录态由 CDP 读出（含 HttpOnly 的 `__pus`），掩码写入本地配置，窗口自动关闭。
+扫码这一步是**你本人**的动作，CLI 不代替、也不绕过任何人机校验。
+
+**方式 B · 手动复制 Cookie（推荐的可复现步骤）**
 
 1. 用 Chrome/Edge 打开 <https://pan.quark.cn/> 并登录；
 2. F12 → Network → 随便点一个请求 → Request Headers → 复制整条 `Cookie:`；
@@ -68,8 +79,9 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 | `ls` | `quark ls [path]` | 列目录。**单文件路径也返回该文件自身**，结果可直接喂给 `get` |
 | `get` | `quark get <path> [-o dir] [--resume] [--force]` | 分块下载（Range）+ **size 校验** + **断点续传**；输出 `size` / `verified` / `md5` / `md5Match` |
 | `doctor` | `quark doctor` | 体检：配置 / 登录态 / 接口可达性。`ok=false` 时退出码非 0 |
+| `verify` | `quark verify <本地文件> [--path <网盘路径>]` | 把本地已下载的文件与网盘权威元数据（size + md5）逐项比对，输出 `verified` / `md5Match` / `md5Obfuscated` / 文件头 |
 | `error` | `quark error <code>` | 离线查结构化错误码 |
-| `login` | `quark login` | 从环境变量或标准输入写入登录态（**不接受命令行明文 Cookie**） |
+| `login` | `quark login [--qr]` | 写入登录态。默认从环境变量或标准输入读（**不接受命令行明文 Cookie**）；`--qr` 走扫码登录（起专用 Chrome + CDP 读全部 cookie） |
 | `profile` | `quark profile` | 列出 profile（Cookie 掩码） |
 
 全局选项：`--json`（输出 JSON 信封）、`--no-meta`、`--profile NAME`、`--verbose`、`--help`、`--version`。
@@ -132,6 +144,7 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 | 13 | 分享失效 / stoken 过期 | 否 |
 | 15 | 下载中断 | 是（用 `--resume`） |
 | 16 | 不支持的能力 | 否 |
+| 17 | 夸克禁止转存自己创建的分享（远端 41017） | 否（换别的账号创建的分享） |
 
 > 与 bdp 的差异：bdp 只有 0/1 两种退出码；本 CLI 给出可判定的细分码，语义仍是「0 = 成功，非 0 = 失败」。
 
@@ -160,8 +173,10 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 
 ## 已知限制
 
-- **没有权威 md5**：夸克接口不返回文件 md5，所以 `md5Match` 为 **null**（表示「未知」），不是 false。
-  `verified=true` 来自 **size 校验**（`verifiedBy: "size"`）。
+- **md5 是混淆值**：夸克接口（`/1/clouddrive/file/download`）返回 `md5` 字段，但它**不是文件内容的明文 MD5**
+  （实测：网盘声明 `933298a4…`、文件明文 `c42e3e93…`，而字节数与文件头/尾部都证明内容完好）。
+  因此 `md5Match` 恒为 **null**（表示「未知」，不是 false）、`md5Obfuscated=true`，
+  `verified=true` 来自 **size 校验**。两个 md5 都会如实输出，供人工判断。
 - **路径定位靠逐段下钻**：前端 Web 端也没有「路径 → fid」的通用接口（`file/info/path_list` 在 4.6.9 bundle 里只有封装、没有调用点，
   请求体字段未确认），所以本 CLI 用 `file/sort` 逐层匹配 `file_name`。深目录会多次往返。
 - **转存落点是网盘根目录**：夸克没有 bdp 的「引擎当前工作目录」概念，`destination` 固定为 `quark-root`，
@@ -171,6 +186,13 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 - 风控参数（`baxia` 的 `uab/umid/et`）未验证是否必须；正常登录态下目前不需要。
 - 未实现扫码自动化与验证码处理（刻意为之）。
 - 夸克接口**随时可能变**：接口形态结论都带证据（见下），但结构变更时 CLI 会以 `errno=14` 明确报错而不是静默出错。
+- **下载直链只认浏览器导航**：直链是 CDN 上的签名 URL，同一份 URL 在浏览器里「文档导航」→ 200，
+  而 `fetch`/XHR/Node/curl 一律 `412 Precondition Failed`（Tengine）。
+  所以 `get` 的直连腿会被 CDN 挡下（这是夸克侧行为，不是本 CLI 的 bug），
+  另有浏览器辅助腿（`lib/browser-download.js`）与 `quark verify`（对已下载文件做 CLI 内校验）兜底。
+  实测明细见 `docs/evidence/2026-12-03T17-35-09Z_cdn_download_behavior.txt`。
+- **不能转存自己创建的分享**：夸克硬规则（远端 `41017`，前端直接隐藏转存按钮）。
+  真实转存需要**别的账号**创建的分享；自有分享会如实报 `errno=17`。
 
 ## 与 bdp 的差异（口径对齐的具体位置）
 
@@ -180,7 +202,7 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 | 失败信封 | `error` + `errno?` + `errorCode` | 同 |
 | 退出码 | 0 / 1 | 0 + 细分语义码（见上表） |
 | `ls` 单文件 | 只列目录（返回空） | **单文件也返回该文件**（契约要求） |
-| `get` 的 md5 | 混淆值，`md5Match` 可能为 null | 无权威 md5，`md5Match` 为 null；`verified` 靠 size |
+| `get` 的 md5 | 混淆值，`md5Match` 可能为 null | **同样是混淆值**：`md5Match=null`、`md5Obfuscated=true`；`verified` 靠 size |
 | 落点 | 引擎当前工作目录 | 网盘根目录（`quark-root`） |
 | 凭据 | BDUSS/STOKEN | Cookie（`__pus`/`__puus`/…） |
 

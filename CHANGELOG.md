@@ -35,3 +35,16 @@
 ### 明确不做
 
 不代理下载、不镜像正文、不做网盘索引、不收集账号凭据入库、不做扫码自动化、不绕过验证码/人机校验。
+
+### 里程碑一的补充（2026-12-04 晚，真实账号实测后）
+
+- **修正转存请求形态**：`sharepage/save` 的 `stoken` 必须放在**请求体**（放 `x-clouddrive-st` 头会被服务端拒为「非法token」）。
+- **新增 `quark login --qr`**：扫码登录（起专用 Chrome + CDP 读全部 cookie，含 HttpOnly 的 `__pus`），不碰用户正在用的浏览器。
+- **新增 `quark verify`**：把本地已下载文件与网盘权威元数据（size + md5）逐项比对，输出 `verified` / `md5Match` / `md5Obfuscated` / 文件头。
+- **新增浏览器辅助下载腿**（`lib/browser-download.js`）：直连被 CDN 以 412 拒绝时，交给 Chrome 导航直链下载。
+- **新增错误码 17 `CANNOT_SAVE_OWN_SHARE`**：夸克硬规则「不能转存自己创建的分享」（远端 41017）。
+- **md5 口径修正**：实测确认夸克返回的 md5 是**混淆值** → `md5Match=null`、`md5Obfuscated=true`，`verified` 以 size 为准（与 bdp 的百度口径同款）。
+- **失败路径 meta.elapsedMs 修正**：此前在 catch 里重建 ctx，导致失败输出的耗时恒为 0。
+- **证据**：新增 `docs/evidence/2026-12-03T17-35-09Z_real_account_run.txt`（真实账号链路记录）与
+  `..._cdn_download_behavior.txt`（下载直链的 CDN 行为明细）；`docs/quark-api.md` 追加 §15 实测定补。
+- **测试**：68 条全绿（新增扫码登录纯逻辑、落盘校验、转存字段形状等用例）。

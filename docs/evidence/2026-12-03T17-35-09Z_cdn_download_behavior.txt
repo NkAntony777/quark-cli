@@ -1,0 +1,94 @@
+# 夸克下载直链（CDN）行为实测记录
+
+测试时间（UTC）：2026-12-03T17:0x–17:3x
+测试对象：真实账号（用户本人），文件 = 夸克网盘使用指南.pdf（fid=1d2bde8fb7eb4dd39fd77bb41295e897，size=666920）
+同一轮的链路记录：docs/evidence/2026-12-03T17-35-09Z_real_account_run.txt
+
+## 结论（一句话）
+
+夸克的下载直链是 CDN（dl-pc-sz.drive.quark.cn）上的签名 URL（query 含 auth_key / token / ud / ork / dfi），
+同一份 URL：浏览器以「文档导航」请求 → 200 并落盘；以 fetch/XHR 请求 → 412 Precondition Failed。
+纯 HTTP 客户端（Node fetch / undici，含 HTTP/2）在任何头组合下都拿不到 412 以外的结果。
+
+## 1) 接口取直链
+
+POST https://drive-pc.quark.cn/1/clouddrive/file/download?pr=ucpro&fr=pc
+  body: {"fids":["1d2bde8fb7eb4dd39fd77bb41295e897"]}
+→ 200 {"status":200,"code":0,"message":"ok","data":[{"fid":"...","file_name":"夸克网盘使用指南.pdf",
+     "size":666920,"md5":"933298a4b8c02b52c0d3be0144c6897f","download_url":"https://dl-pc-sz.drive.quark.cn/..."}]}
+
+直链样例（query 截断）：
+https://dl-pc-sz.drive.quark.cn/b7cL7Q9w/3763314721/ee247.../6985823897885f9e7c374993ac2a891678507958
+  ?abt=2_0_&auth_key=1796339828-651-21600-<md5>&sp=100
+  &token=5-<uid>-2-1-2048-<obj_key>-0-0-0-0-<ts>-<md5>&ork=<...>&ud=16-2-4-10-4-N-4-N-1-13-0-N-N-N-N&dfi=169&filename=<urlencoded>
+
+## 2) Node 侧：全部 412
+
+试过的组合（结果都是 412）：
+- 无任何头 / 仅 UA / UA+Referer / UA+Referer+Range / UA+Referer+Origin+Range；
+- sec-fetch-dest 取 iframe / document / embed / empty / video / audio / object / worker；
+- 完整 Chrome 导航头（sec-ch-ua*、upgrade-insecure-requests、accept-encoding: gzip, deflate, br, zstd、priority、cache-control）；
+- 带 cookie；
+- 走代理（NODE_USE_ENV_PROXY=1，出口 IP 与浏览器一致：210.79.151.26）与直连（curl / curl --noproxy）；
+- Node 内置 node:http2 客户端（本机出口只支持 HTTP/1.1，h2 请求无应答）。
+
+412 响应原文：
+HTTP/1.1 412 Precondition Failed
+server: Tengine
+content-type: text/html
+content-disposition: attachment; filename=%E5%A4%B8%E5%85%8B%E7%BD%91%E7%9B%98%E4%BD%BF%E7%94%A8%E6%8C%87%E5%8D%97.pdf
+content-length: 262
+
+<!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML 2.0//EN">
+<html><head><title>412 Precondition Failed</title></head>
+<body><h1>412 Precondition Failed</h1>
+<p>The precondition on the request for the URL evaluated to false.<hr/>Powered by Tengine</body></html>
+
+## 3) 浏览器侧：同一份 URL，导航 200 / fetch 412
+
+在用户本人已登录的 Chrome 里（标签页 https://pan.quark.cn/list#/list/all）：
+
+412 GET Fetch    https://dl-pc-sz.drive.quark.cn/.../6985823897885f9e7c374993ac2a891678507958?abt=2_0_&auth_key=1796339917-...
+200 GET Document https://dl-pc-sz.drive.quark.cn/.../6985823897885f9e7c374993ac2a891678507958?abt=2_0_&auth_key=1796340002-... (net::ERR_ABORTED)
+
+- 前端下载实现（bundle）：function Re(e){ var t=document.createElement("iframe"); t.src=e; ... } —— 即文档导航；
+- 页面内 fetch(download_url) → 412（多次实测，含用页面自己取的 URL）；
+- 页面内 iframe.src = download_url → 200（同一条 URL；Node 取得的 URL 也 200）；
+- iframe 里的下载不落盘（Chrome 禁止无用户手势的 iframe 下载）；
+- 点 UI 的「下载」按钮则正常落盘：C:\Users\<user>\Downloads\夸克网盘使用指南.pdf（666920 bytes）。
+
+## 4) 专用 Chrome 实例仍 412
+
+用 CDP 起一个专用 Chrome（独立 profile，落 D 盘），把账号 cookie 通过 Network.setCookie 注入（19/19 条成功），
+再导航到同一条 URL —— 仍然 412。以下变体全部试过：
+
+| 变体 | 结果 |
+|---|---|
+| headless=new + UA 覆盖 | 412 |
+| headful + UA 覆盖 | 412 |
+| headful 无 UA 覆盖 | 412 |
+| headless 无 UA 覆盖 | 412 |
+| 复制用户 Chrome 的 Local State / Preferences / Secure Preferences / Extensions 后启动 | 412 |
+| 注入 cookie 后在 pan.quark.cn 页面内插 iframe（同源上下文） | 请求未完成响应（iframe 下载被 Chrome 策略拦） |
+| 在 pan.quark.cn 页面内造 <a href=url> 并点击（同源导航） | 412 |
+
+=> 差异不在 URL（Node 取得的 URL 在用户 Chrome 里导航也是 200），
+也不在 cookie（注入同会话 cookie 仍 412）、不在出口 IP（两者同为 210.79.151.26）、不在 UA / profile / 扩展。
+尚未定位到可复现的判定条件；如实记录，不臆断。
+
+## 5) md5 口径
+
+接口给的 md5 与文件明文 MD5 不一致（且不等于 md5(md5_hex) / md5(md5_raw)）：
+  网盘声明 md5 = 933298a4b8c02b52c0d3be0144c6897f
+  文件明文 MD5 = c42e3e93098962fd0ac8d945f22491f5
+而该文件的字节数（666,920）与接口声明完全一致，且文件头 %PDF-1.4、尾部 startxref/%%EOF、含 /Type /Catalog ——
+内容完整无损。结论：夸克的 md5 字段是混淆值，不可直接比对（与百度侧同款口径）。
+因此 CLI 的口径是：md5Match = null（未知）、md5Obfuscated = true、verified 以 size 校验为准，两个 md5 都如实给出。
+
+## 6) 对实现的影响
+
+- quark get 的直连腿（Node fetch + Range 分块）会被 412 挡住 —— 这是夸克 CDN 的行为，不是本 CLI 的 bug；
+- 已实现浏览器辅助腿（lib/browser-download.js）：起专用 Chrome + CDP 打开直链让 Chrome 自己下载；
+  在「专用实例」上仍会被 412 挡（同上），因此该腿在用户自己的、已配置好的 Chrome 上可用；
+- 为此补了 quark verify：把本地已下载的文件与网盘权威元数据（size + md5）逐项比对，
+  给出 verified / md5Match / md5Obfuscated / 文件头 —— 校验链因此可以在 CLI 内闭环。

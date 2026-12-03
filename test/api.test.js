@@ -54,7 +54,7 @@ test("sharepage/detail：GET + query 字段齐全", async () => {
   }
 });
 
-test("sharepage/save：POST + stoken 走 x-clouddrive-st 头", async () => {
+test("sharepage/save：POST + stoken 必须放**请求体**（放头上服务端报非法token）", async () => {
   const server = await startFakeServer(() => ok({ task_id: "TASK-9" }));
   try {
     const c = clientFor(server);
@@ -63,12 +63,30 @@ test("sharepage/save：POST + stoken 走 x-clouddrive-st 头", async () => {
     const req = server.requests[0];
     assert.strictEqual(req.method, "POST");
     assert.strictEqual(req.path, "/1/clouddrive/share/sharepage/save");
-    assert.strictEqual(req.headers["x-clouddrive-st"], "ST");
+    // 实测口径（2026-12-04 真实账号）：stoken 在 body 里；放 x-clouddrive-st 头会 400
+    assert.strictEqual(req.body.stoken, "ST");
+    assert.strictEqual(req.headers["x-clouddrive-st"], undefined, "不应再依赖这个头");
     assert.strictEqual(req.body.pwd_id, "AbCdEf12");
     assert.strictEqual(req.body.pdir_fid, "0");
     assert.strictEqual(req.body.to_pdir_fid, "");
     assert.strictEqual(req.body.scene, "link");
     assert.strictEqual(req.body.pdir_save_all, true);
+  } finally {
+    await server.close();
+  }
+});
+
+test("远端 code=41017 映射成 errno=17（禁止转存自己的分享）", async () => {
+  const server = await startFakeServer(() => ({
+    status: 404,
+    body: { status: 404, code: 41017, message: "用户禁止转存自己的分享" },
+  }));
+  try {
+    const c = clientFor(server);
+    await assert.rejects(
+      () => c.shareSave({ pwdId: "AbCdEf12", stoken: "ST" }),
+      (e) => e.errno === 17
+    );
   } finally {
     await server.close();
   }

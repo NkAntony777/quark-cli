@@ -20,6 +20,7 @@ const { toBool } = require("../lib/flags");
 const errorCodes = require("../lib/error-codes");
 const sanitize = require("../lib/sanitize");
 const config = require("../lib/config");
+const paths = require("../lib/paths");
 const { createClient } = require("../lib/api");
 const shareLib = require("../lib/share");
 const filesLib = require("../lib/files");
@@ -40,8 +41,9 @@ const COMMAND_FLAGS = {
   ls: new Set(["limit", "page-size"]),
   get: new Set(["output", "resume", "force", "chunk-size"]),
   doctor: new Set([]),
+  verify: new Set(["path"]),
   error: new Set(["verbose"]),
-  login: new Set(["profile"]),
+  login: new Set(["profile", "qr", "port", "timeout"]),
   profile: new Set([]),
   version: new Set([]),
 };
@@ -370,6 +372,7 @@ async function cmdGet(args, ctx) {
     resume: toBool(args.flags.resume),
     force: toBool(args.flags.force),
     chunkSize: Number(args.flags["chunk-size"]) || undefined,
+    profileDir: path.join(paths.homeDir(), "browser-profile"),
   });
   emit(Object.assign({
     path: filesLib.joinPath(resolved.segments),
@@ -379,6 +382,50 @@ async function cmdGet(args, ctx) {
     text: (r) => {
       console.log("已下载：" + r.localPath);
       console.log("size=" + r.size + " verified=" + r.verified + " md5=" + r.md5 + " md5Match=" + r.md5Match);
+    },
+  }));
+  return 0;
+}
+
+async function cmdVerify(args, ctx) {
+  const local = args.positional[0];
+  if (!local) {
+    const e = new Error("缺少本地文件路径。用法: quark verify <本地文件> [--path <网盘路径>]");
+    e.errno = 2;
+    throw e;
+  }
+  const remotePath = typeof args.flags.path === "string" ? args.flags.path : "";
+  let expected = {};
+  let remote = null;
+  if (remotePath) {
+    const { client, cred } = makeClient(args.flags);
+    assertLoggedIn(cred);
+    const resolved = await filesLib.resolvePath(client, remotePath, {});
+    if (resolved.isDir) {
+      const e = new Error("网盘路径是目录，无法与单个文件比对：" + remotePath);
+      e.errno = 2;
+      throw e;
+    }
+    // 直链响应里带权威的 size / md5
+    const { resolveDownloadInfo } = require("../lib/download");
+    const info = await resolveDownloadInfo(client, resolved.entry);
+    expected = { size: info.size, md5: info.md5 };
+    remote = {
+      path: filesLib.joinPath(resolved.segments),
+      fid: resolved.fid,
+      size: info.size,
+      md5: info.md5 || null,
+    };
+  }
+  const { verifyLocalFile } = require("../lib/verify");
+  const result = await verifyLocalFile({ localPath: local, expected });
+  emit(Object.assign({}, result, { remote }), Object.assign({}, ctx, {
+    text: (r) => {
+      console.log("本地文件: " + r.localPath);
+      console.log("size=" + r.size + (r.expectedSize !== null ? "（网盘声明 " + r.expectedSize + "，一致=" + r.sizeMatch + "）" : ""));
+      console.log("md5=" + r.md5 + (r.expectedMd5 ? "（网盘声明 " + r.expectedMd5 + "，一致=" + r.md5Match + "）" : ""));
+      console.log("文件头: " + r.headType + " (" + r.head.slice(0, 32) + ")");
+      console.log("verified=" + r.verified);
     },
   }));
   return 0;
@@ -427,6 +474,39 @@ async function cmdError(args, ctx) {
 }
 
 async function cmdLogin(args, ctx) {
+  // ── 方式 A：扫码登录（浏览器辅助）────────────────────────────
+  // 夸克的关键会话 cookie（__pus/__puus）是 HttpOnly，页面里读不到，
+  // 所以起一个**专用** Chrome 实例，通过 CDP 读全部 cookie（Chrome 自己解密）。
+  // 扫码这一步是**用户本人**的动作，CLI 不代替、不绕过。
+  if (toBool(args.flags.qr)) {
+    const { browserQrLogin } = require("../lib/browser-login");
+    const result = await browserQrLogin({
+      profileDir: path.join(paths.homeDir(), "browser-profile"),
+      port: Number(args.flags.port) || 9527,
+      timeoutMs: Number(args.flags.timeout) || 180000,
+      onQr: (info) => {
+        console.log("已打开一个**临时 Chrome 窗口**，请用夸克 APP 扫码登录 " + info.url);
+        console.log("（这是独立实例，登录完自动关闭，不影响你正在用的浏览器）");
+      },
+    });
+    sanitize.registerSecret(result.cookie);
+    const profile = config.setCookie(args.flags.profile, result.cookie);
+    emit({
+      profile,
+      cookie: "***set***",
+      source: "qr",
+      cookieCount: result.cookies.length,
+      configFile: config.CONFIG_FILE,
+    }, Object.assign({}, ctx, {
+      text: (r) => {
+        console.log("扫码登录成功，profile " + r.profile + " 已写入（cookie 掩码，不回显）");
+        console.log("配置文件: " + r.configFile);
+      },
+    }));
+    return 0;
+  }
+
+  // ── 方式 B：环境变量 / 标准输入 ─────────────────────────────
   // 登录态只从环境变量或标准输入读 —— **不接受命令行明文**（会进进程列表）。
   let cookie = String(process.env.QUARK_COOKIE || "").trim();
   let source = "env";
@@ -481,9 +561,13 @@ async function main(argv) {
   const noMeta = toBool(flags["no-meta"]);
   const verbose = toBool(flags.verbose);
   const startedAt = Date.now();
+  startedAtRef = startedAt;
   const jsonCtx = { command: args.command || null, profile: flags.profile || config.defaultProfile(), startedAt };
 
   const ctx = { json, noMeta, jsonCtx, verbose, jsonFile: typeof flags["json-file"] === "string" ? flags["json-file"] : null };
+
+  // 失败路径也要用**同一个** jsonCtx：早期实现在 catch 里重建 ctx，
+  // 结果失败输出的 meta.elapsedMs 恒为 0（看着像"没干活"）。
 
   if (flags.version) {
     console.log(VERSION);
@@ -504,6 +588,7 @@ async function main(argv) {
     case "ls": return cmdLs(args, ctx);
     case "get": return cmdGet(args, ctx);
     case "doctor": return cmdDoctor(args, ctx);
+    case "verify": return cmdVerify(args, ctx);
     case "error": return cmdError(args, ctx);
     case "login": return cmdLogin(args, ctx);
     case "profile": return cmdProfile(args, ctx);
@@ -517,6 +602,13 @@ async function main(argv) {
 
 ensureUtf8Console();
 
+/**
+ * 本次运行的起始时刻（模块级）。
+ * 为什么放模块级：失败路径在 main() 的 catch 里，会**重新**构造一份 ctx；
+ * 早期实现在那里重置了 startedAt，导致失败输出的 meta.elapsedMs 恒为 0。
+ */
+let startedAtRef = Date.now();
+
 main(process.argv.slice(2))
   .then((code) => {
     process.exitCode = typeof code === "number" ? code : 0;
@@ -527,7 +619,11 @@ main(process.argv.slice(2))
       json: toBool(args.flags.json),
       noMeta: toBool(args.flags["no-meta"]),
       verbose: toBool(args.flags.verbose),
-      jsonCtx: { command: args.command || null, profile: args.flags.profile || config.defaultProfile(), startedAt: Date.now() },
+      jsonCtx: {
+        command: args.command || null,
+        profile: args.flags.profile || config.defaultProfile(),
+        startedAt: startedAtRef,
+      },
       jsonFile: typeof args.flags["json-file"] === "string" ? args.flags["json-file"] : null,
     };
     const code = fail(err, ctx);

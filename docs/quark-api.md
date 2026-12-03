@@ -378,4 +378,96 @@
 | `docs/evidence/2026-12-03T16-27-08Z_stage10_login_cookies.txt` | Cookie 与 uid 取值原文 |
 | `docs/evidence/2026-12-03T16-27-08Z_stage11_download_pathlookup.txt` | 下载字段映射 + 路径检索 |
 | `docs/evidence/2026-12-03T16-27-08Z_stage12_task_member.txt` | task 状态枚举 / member 字段 |
-| `docs/_tmp_*.mjs` | 临时提取脚本（可复现上述证据） |
+| `scripts/evidence/*.mjs` | 可复现上述证据的提取/探测脚本（原 `docs/_tmp_*.mjs`，已移入 scripts/evidence/） |
+
+---
+
+## 15. 实测定补（2026-12-04，真实账号实测后对本文件的修正）
+
+> 下面每条都是**真实账号 + 真实请求**跑出来的，证据在
+> `docs/evidence/2026-12-03T17-35-09Z_real_account_run.txt`（链路记录）与
+> `docs/evidence/2026-12-03T17-35-09Z_cdn_download_behavior.txt`（CDN 行为明细）。
+> 与前面静态提取的结论**冲突时以本节为准**。
+
+### 15.1 `sharepage/save` 的 stoken 在**请求体**，不在 `x-clouddrive-st` 头
+
+§0.3 说「Web CLI 不需要 `x-clouddrive-st` 头」——那是对的，但**stoken 必须进 body**。
+实测：stoken 放 `x-clouddrive-st` 头 → `400 Bad Parameter: [非法token]`；放 body 的 `stoken` 字段 → 鉴权通过。
+
+最终请求体（自测分享转存）：
+
+```
+POST /1/clouddrive/share/sharepage/save?pr=ucpro&fr=pc
+  { "pwd_id": "<token>", "pdir_fid": "0", "to_pdir_fid": "", "scene": "link",
+    "stoken": "<stoken>", "pdir_save_all": true }
+```
+
+或按前端「选中具体条目」的形状：
+
+```
+  { "pwd_id": "<token>", "pdir_fid": "0", "to_pdir_fid": "", "scene": "link",
+    "stoken": "<stoken>", "fid_list": ["<fid>"], "fid_token_list": ["<share_fid_token>"] }
+```
+
+### 15.2 转存有账号规则：**不能转存自己创建的分享**
+
+用本账号创建的分享调 `sharepage/save`，鉴权通过后被业务层拒绝：
+
+```
+HTTP 404  {"status":404,"code":41017,"message":"用户禁止转存自己的分享"}
+```
+
+前端 bundle 的错误分支证实这是**硬规则**（41017 → `setShowSaveButton(false)` + 文案「无法转存自己分享的文件」），
+不是本 CLI 的限制。→ 跑通真实转存需要一个**别的账号**创建的分享。
+本 CLI 把它映射为 `errno=17 / CANNOT_SAVE_OWN_SHARE`（user-error，不可重试）。
+
+### 15.3 登录态形态（实测）
+
+- **纯 Cookie，无 Bearer**（与 §0.3 一致）。
+- 关键 cookie：`__pus`（会话）、`__puus`、`__kp`（登录标志）、`__uid`、`__kps`、`__ktd`、`ctoken`、`b-user-id`。
+- **`__pus` / `__puus` 是 HttpOnly** —— 页面里的 `document.cookie` 读不到它们；
+  只用可见的那部分 cookie 调 API 会得到 `401 {code:31001, message:"require login [guest]"}`（实测）。
+- 扫码登录链路（人工扫码，CLI 不绕过）：
+  `GET uop.quark.cn/cas/ajax/getTokenForQrcodeLogin` → `data.members.token`
+  → 扫码页 `su.quark.cn/4_eMHBJ?token=<token>&client_id=532&ssb=weblogin&uc_param_str=`
+  → 轮询 `GET uop.quark.cn/cas/ajax/getServiceTicketByQrcodeToken?token=<token>`，`status===2000000` 时取 `data.members.service_ticket`。
+- 本 CLI 的 `quark login --qr` 做法：**起专用 Chrome + CDP**（`Network.getAllCookies`）读全部 cookie
+  （Chrome 自己解密，HttpOnly 也拿得到），再按 `domain` 过滤出浏览器真会发给 `drive-pc.quark.cn` 的那些。
+
+### 15.4 接口返回的 md5 是**混淆值**
+
+`/1/clouddrive/file/download` 响应里有 `md5` 字段，但它**不是文件内容的明文 MD5**：
+
+| 值 | md5 |
+|---|---|
+| 网盘声明 | `933298a4b8c02b52c0d3be0144c6897f` |
+| 文件明文 | `c42e3e93098962fd0ac8d945f22491f5` |
+
+（也不等于 `md5(md5_hex)` / `md5(md5_raw)`）。而该文件字节数与接口声明**完全一致**、
+文件头 `%PDF-1.4`、尾部 `startxref/%%EOF`、含 `/Type /Catalog` —— 内容完整。
+⇒ 与百度侧同款口径：`md5Match = null`（未知）、`md5Obfuscated = true`、`verified` 以 **size** 为准。
+
+### 15.5 下载直链只认**浏览器导航**
+
+直链是 CDN（`dl-pc-sz.drive.quark.cn`）上的签名 URL。**同一份 URL**：
+
+- 浏览器**文档导航**（前端 `Re()` 插 iframe / 点下载按钮）→ 200 并落盘；
+- 浏览器 `fetch()` → 412；
+- Node `fetch` / `node:http2` / curl（直连与代理）→ 412 `The precondition on the request for the URL evaluated to false`（Tengine）。
+
+细节与全部试过的组合见 `docs/evidence/2026-12-03T17-35-09Z_cdn_download_behavior.txt`。
+影响：`quark get` 的直连腿会被 CDN 挡下；CLI 另有浏览器辅助腿（`lib/browser-download.js`），
+以及 `quark verify`（把本地已下载文件与网盘 size/md5 逐项比对）让校验链在 CLI 内闭环。
+
+### 15.6 `file/info/path_list` 的请求体字段仍未确认
+
+静态提取只找到封装（`share.js` 偏移 480052），**没有调用点**，请求体字段名无法确定 —— 维持「未确认」结论，
+因此实现里改用 `file/sort` 逐段下钻定位路径（每层一次列表请求）。
+
+### 15.7 证据文件清单（补充）
+
+| 文件 | 内容 |
+|---|---|
+| `docs/evidence/2026-12-03T17-35-09Z_real_account_run.txt` | 真实账号跑 doctor / ls / search / transfer / verify 的**完整命令与输出 + 退出码** |
+| `docs/evidence/2026-12-03T17-35-09Z_cdn_download_behavior.txt` | 下载直链的 CDN 行为实测（412 vs 200 的全部组合与原文） |
+| `scripts/evidence/*.mjs` | 可复现上述证据的提取/探测脚本（原 docs/_tmp_*.mjs，已移入 scripts/evidence/） |

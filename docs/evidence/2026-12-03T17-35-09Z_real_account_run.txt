@@ -1,0 +1,186 @@
+# 夸克 CLI 真实账号链路运行记录
+# run_time_utc: 2026-12-03T17:35:09.6270977Z
+# account: 用户本人账号（扫码登录；cookie 存于 .secrets/config.json，不在本文件内）
+# cli_version: 0.1.0
+# 脱敏说明：本文件中的分享 token 与提取码一律写成 <TOKEN> / <REDACTED>；
+# 实测时这两个值确实存在于命令行，但**不得进入仓库或 git 历史**（提取码是分享访问凭证）。
+# 被测文件的远端路径用文件名指代，完整 fid 见文件正文（fid 不是访问凭证）。
+
+=== 1) doctor（登录态/接口体检） ===
+$ quark doctor --json
+{
+  "ok": true,
+  "profile": "default",
+  "login": {
+    "ok": true,
+    "source": "config",
+    "cookie": "***set***",
+    "detail": "已登录"
+  },
+  "config": {
+    "ok": true,
+    "file": "<repo>\\.secrets\\config.json",
+    "detail": "配置可读"
+  },
+  "api": {
+    "ok": true,
+    "detail": "接口可达（/1/clouddrive/config 正常返回）"
+  },
+  "member": {
+    "ok": true,
+    "detail": "账号信息可读",
+    "nickname": "",
+    "level": ""
+  },
+  "warnings": [],
+  "meta": {
+    "command": "doctor",
+    "version": "0.1.0",
+    "profile": "default",
+    "elapsedMs": 361
+  }
+}
+exit_code: 0
+
+=== 2) ls /（网盘根目录） ===
+$ quark ls / --json
+{
+  "ok": true,
+  "path": "/",
+  "type": "dir",
+  "fid": "0",
+  "count": 5,
+  "total": null,
+  "entries": [
+    {
+      "name": "来自：分享",
+      "path": "/来自：分享",
+      "fid": "edbc8f8173b74479a739a00f09e9d300",
+      "type": "dir",
+      "size": 0
+    },
+    {
+      "name": "夸克网盘使用指南.png",
+      "path": "/夸克网盘使用指南.png",
+      "fid": "ab90e1671f4f44168ed5d0fbd9168463",
+      "type": "file",
+      "size": 6104890
+    },
+    {
+      "name": "夸克网盘能干什么.mp4",
+      "path": "/夸克网盘能干什么.mp4",
+      "fid": "8bcc94b3d6244350a0964918fa11a533",
+      "type": "file",
+      "size": 47654277
+    },
+    {
+      "name": "夸克网盘使用指南.pdf",
+      "path": "/夸克网盘使用指南.pdf",
+      "fid": "1d2bde8fb7eb4dd39fd77bb41295e897",
+      "type": "file",
+      "size": 666920
+    },
+    {
+      "name": "夸克精选壁纸",
+      "path": "/夸克精选壁纸",
+      "fid": "18aeeb5625a840f58cb8357252cbb3ee",
+      "type": "dir",
+      "size": 0
+    }
+  ],
+  "meta": {
+    "command": "ls",
+    "version": "0.1.0",
+    "profile": "default",
+    "elapsedMs": 322
+  }
+}
+exit_code: 0
+
+=== 3) search 指南（按名字检索） ===
+$ quark search 指南 --json
+{
+  "ok": true,
+  "keyword": "指南",
+  "mode": "literal",
+  "count": 2,
+  "truncated": false,
+  "entries": [
+    {
+      "name": "夸克网盘使用指南.png",
+      "path": null,
+      "fid": "ab90e1671f4f44168ed5d0fbd9168463",
+      "type": "file",
+      "size": 6104890
+    },
+    {
+      "name": "夸克网盘使用指南.pdf",
+      "path": null,
+      "fid": "1d2bde8fb7eb4dd39fd77bb41295e897",
+      "type": "file",
+      "size": 666920
+    }
+  ],
+  "meta": {
+    "command": "search",
+    "version": "0.1.0",
+    "profile": "default",
+    "elapsedMs": 296
+  }
+}
+exit_code: 0
+
+=== 4) transfer 自有分享（夸克禁止转存自己的分享） ===
+$ quark transfer https://pan.quark.cn/s/<TOKEN> --pwd <REDACTED> --yes --json
+{
+  "ok": false,
+  "error": "夸克接口返回 HTTP 404（用户禁止转存自己的分享）",
+  "errno": 17,
+  "errorCode": {
+    "errno": 17,
+    "name": "CANNOT_SAVE_OWN_SHARE",
+    "description": "夸克不允许转存**自己创建的分享**（远端 code=41017，文案：无法转存自己分享的文件）。",
+    "severity": "user-error",
+    "retryable": false,
+    "action": "用一个**别的账号**创建的分享来转存；或用夸克客户端直接下载该文件。"
+  },
+  "remoteCode": 41017,
+  "meta": {
+    "command": "transfer",
+    "version": "0.1.0",
+    "profile": "default",
+    "elapsedMs": 581
+  }
+}
+exit_code: 17
+
+=== 5) verify 落盘校验（浏览器下载的真实文件 vs 网盘元数据；本段为 2026-12-04 复跑后的逐字输出） ===
+$ quark verify <本地文件> --path /夸克网盘使用指南.pdf --json
+{
+  "ok": true,
+  "localPath": "<repo>\\.tmp\\downloads\\夸克网盘使用指南.pdf",
+  "size": 666920,
+  "md5": "c42e3e93098962fd0ac8d945f22491f5",
+  "head": "255044462d312e340a25e2e3cfd30a37",
+  "headType": "PDF",
+  "expectedSize": 666920,
+  "expectedMd5": "933298a4b8c02b52c0d3be0144c6897f",
+  "sizeMatch": true,
+  "md5Match": null,
+  "md5Obfuscated": true,
+  "verified": true,
+  "verifiedBy": "size",
+  "remote": {
+    "path": "/夸克网盘使用指南.pdf",
+    "fid": "1d2bde8fb7eb4dd39fd77bb41295e897",
+    "size": 666920,
+    "md5": "933298a4b8c02b52c0d3be0144c6897f"
+  },
+  "meta": {
+    "command": "verify",
+    "version": "0.1.0",
+    "profile": "default",
+    "elapsedMs": 776
+  }
+}
+exit_code: 0
