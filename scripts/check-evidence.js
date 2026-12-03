@@ -235,8 +235,12 @@ function main(argv) {
   if (tracked !== null) notes.push("docs/evidence 跟踪文件合计 " + tracked + " 个");
   notes.push(
     "文本扫描 " + scanned + " 份" +
-    (args.scanTree ? "；工作树扫描 " + treeScanned + " 个文件" : "") +
-    (args.scanGit ? "；git 全对象扫描 " + gitScanned + " 个对象" : "")
+    (args.scanTree && forbidden.length
+      ? "；工作树禁用串扫描 " + treeScanned + " 个文件"
+      : args.scanTree ? "；工作树禁用串扫描（未提供 --forbidden-file，跳过）" : "") +
+    (args.scanGit && forbidden.length
+      ? "；git 全对象禁用串扫描 " + gitScanned + " 个 blob"
+      : args.scanGit ? "；git 全对象禁用串扫描（未提供 --forbidden-file，跳过）" : "")
   );
 
   console.log("— 证据口径 —");
