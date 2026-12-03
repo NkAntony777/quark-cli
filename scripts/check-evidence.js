@@ -125,28 +125,37 @@ function matchForbidden(content, forbidden) {
 
 /** 扫 git 全对象（含不可达对象），返回命中数。 */
 function scanGitObjects(repo, forbidden) {
-  let raw = "";
+  // 先用 --batch-check 列出**全部**对象（含不可达对象），再逐个取 blob。
+  //
+  // 为什么不用 `cat-file --batch-all-objects --batch` 一次流式读：
+  // 它的输出是「字节长度」，而以 utf8 读进来后是「字符数」——
+  // 二进制 blob 一多，按字节数定位就会错位（实测只解析出 3 个对象就断了）。
+  let list = "";
   try {
-    raw = execFileSync("git", ["-C", repo, "cat-file", "--batch-all-objects", "--batch"], {
+    list = execFileSync("git", ["-C", repo, "cat-file", "--batch-all-objects", "--batch-check"], {
       encoding: "utf8",
       maxBuffer: 256 * 1024 * 1024,
     });
   } catch {
     return { scanned: 0, hits: 0 };
   }
-  let pos = 0;
   let scanned = 0;
   let hits = 0;
-  while (pos < raw.length) {
-    const nl = raw.indexOf("\n", pos);
-    if (nl < 0) break;
-    const header = raw.slice(pos, nl);
-    const parts = header.split(/\s+/);
-    if (parts.length < 3) { pos = nl + 1; continue; }
-    const size = Number(parts[2]);
-    const bodyStart = nl + 1;
-    const body = raw.slice(bodyStart, bodyStart + size);
-    pos = bodyStart + size + 1;
+  for (const line of list.split(/\r?\n/)) {
+    const parts = line.trim().split(/\s+/);
+    if (parts.length < 3) continue;
+    const sha = parts[0];
+    const type = parts[1];
+    if (type !== "blob") continue;
+    let body = "";
+    try {
+      body = execFileSync("git", ["-C", repo, "cat-file", "blob", sha], {
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+      });
+    } catch {
+      continue;
+    }
     scanned += 1;
     if (forbidden.length && matchForbidden(body, forbidden) > 0) hits += 1;
   }
