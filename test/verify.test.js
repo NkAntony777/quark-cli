@@ -87,8 +87,10 @@ test("本地文件不存在：errno=6", async () => {
   );
 });
 
-test("文件头识别：PDF / PNG / ZIP", () => {
+test("文件头识别：PDF / PNG / ZIP / CSV(UTF-8 BOM)", () => {
   assert.strictEqual(describeHead(Buffer.from("%PDF-1.7\n...", "latin1")), "PDF");
   assert.strictEqual(describeHead(Buffer.from("89504e470d0a1a0a0000", "hex")), "PNG");
   assert.strictEqual(describeHead(Buffer.from("504b0304", "hex")), "ZIP");
+  assert.strictEqual(describeHead(Buffer.from("efbbbf22e58e9fe", "hex")), "CSV/TSV (UTF-8 BOM)");
+  assert.strictEqual(describeHead(Buffer.from("efbbbf68690a", "hex")), "TEXT (UTF-8 BOM)");
 });

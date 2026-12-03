@@ -130,8 +130,41 @@ $ quark get /来自：分享/《…》894集完(1)/重命名对照表.csv -o <D 
   "errno": 3, "errorCode": { "name": "NOT_LOGGED_IN", … } }
 ```
 
-exit_code: 3 —— **如实报错，不假装成功**。修复路径见 CHANGELOG：用网页版登录会话（浏览器登录 pan.quark.cn 后的 Cookie）
-重新执行 `quark login` 写入，CLI 的直连腿即可走通（本轮已把 403 分类、浏览器腿触发条件、savedPath 口径一并修正）。
+exit_code: 3 —— **如实报错，不假装成功**。根因见 4.2：CLI 用的是**扫码(UOP)会话**，
+下载回调只认网页版登录会话，所以直连腿被拒；换浏览器、复制 profile、换 UA、换出口 IP 都无效。
+修复路径见 CHANGELOG：用网页版登录会话（浏览器登录 pan.quark.cn 后的 Cookie）重新执行 `quark login` 写入，
+CLI 的直连腿即可走通（本轮已把 403 分类、浏览器腿触发条件、savedPath 口径一并修正）。
+
+### 4.4 正式下载路径落地：浏览器下载 + `quark verify` 校验
+
+按用户拍板的口径（浏览器下载 + CLI 校验），本轮用**用户本人已登录的 Chrome** 在网页端点「下载」：
+
+```
+⬇️ Download(s) started by this click:
+  • ✅ C:\Users\<user>\Downloads\重命名对照表.csv (61798 bytes)
+```
+
+再用 CLI 做权威校验（`quark verify <本地文件> --path <网盘路径>`）：
+
+```
+{ "ok": true,
+  "localPath": "<D 盘临时目录>/重命名对照表.csv",
+  "size": 61798,
+  "md5": "c7ae169af410fb568d515a8f2f8ded37",
+  "head": "efbbbf22e58e9fe69687e4bbb6e5908d",
+  "headType": "CSV/TSV (UTF-8 BOM)",
+  "expectedSize": 61798,
+  "expectedMd5": "29f9a2dcd53b07d4da6ca202a6990a66",
+  "sizeMatch": true,
+  "md5Match": null,
+  "md5Obfuscated": true,
+  "verified": true,
+  "verifiedBy": "size",
+  "remote": { "path": "/来自：分享/《…》894集完(1)/重命名对照表.csv", "fid": "…", "size": 61798, "md5": "29f9a2…" } }
+```
+
+exit_code: 0 —— **size 与网盘声明完全一致**，文件头是 UTF-8 BOM 的 CSV（efbbbf + 引号），
+md5Match 为 null 是因为夸克的 md5 是混淆值（见 §15.4），不是内容不符。
 
 ## 5) 旧带码分享的删除 + 新分享的重建（已授权）
 
