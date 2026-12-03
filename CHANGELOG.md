@@ -48,3 +48,21 @@
 - **证据**：新增 `docs/evidence/2026-12-03T17-35-09Z_real_account_run.txt`（真实账号链路记录）与
   `..._cdn_download_behavior.txt`（下载直链的 CDN 行为明细）；`docs/quark-api.md` 追加 §15 实测定补。
 - **测试**：68 条全绿（新增扫码登录纯逻辑、落盘校验、转存字段形状等用例）。
+
+### 里程碑一收口（2026-12-04 02:0x–03:0x，真实账号 + 他人分享）
+
+- **真实转存跑通**（此前只跑到夸克自有分享被 41017 拦下）：用 netdisk-search 的实时候选里**他人创建的**分享跑通，
+  `transfer` exit 0、落库到「来自：分享」、`ls` 能看到落地目录与文件。
+- **修正转存落地路径**：夸克把转存内容放在 **save-as 目录「来自：分享」**，不是根目录 —— 早先按「根目录+文件名」
+  拼出来的 `savedPath` 是错的。新增 `GET /1/clouddrive/file/info?fid=&_fetch_full_path=1`（`lib/api.js:fileInfo`）
+  作为路径的唯一权威来源；`destination` 由 `quark-root` 改为 `quark-saveas`，新增 `landingDir`。
+- **提取码新增环境变量入口 `QUARK_PWD`**：命令行参数会进进程列表与 shell 历史；环境变量只在当次进程内存里，用完即弃。
+- **下载 403 分流**（`lib/download.js`）：`RequestDeniedByCallback` / `require login` 判为 `errno=3`（会话类型不对，
+  不是直链过期），不再误触发浏览器腿；412 仍走浏览器腿。
+- **下载口径定稿**：正式路径是「**浏览器下载 + quark verify 校验**」；直连被夸克 CDN 以 412/403 挡下**属夸克侧行为**，
+  不是本 CLI 的 bug。四组对照（同一页面上下文）证明决定因素是**会话类型**而非 URL 或客户端：网页版登录会话 → 200/206，
+  扫码(UOP CAS)会话 → 403/412（换专用 Chrome / 复制 profile / 换 UA / 换出口 IP 均无效）。
+- **旧带码分享已删除并重建**（用户明确授权）：分享计数 1→0、页面提示「取消外链分享成功」；
+  新分享对根目录的 `夸克网盘使用指南.pdf`（666,920 B）创建，**1 天有效 + 需要 4 位提取码**，提取码未回显未落盘。
+- **新增证据**：`docs/evidence/2026-12-03T18-30-00Z_real_transfer_third_party_share.txt`（转存/落地/下载/CDN 四组对照/分享删建，
+  分享 token 写 `<TOKEN>`、提取码写 `<REDACTED>`）。

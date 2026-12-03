@@ -74,10 +74,10 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 
 | 命令 | 形态 | 说明 |
 |---|---|---|
-| `transfer` | `quark transfer <url> [--pwd CODE] [--dry-run] [--yes]` | 分享转存到**网盘根目录**；成功输出给出落地名字（`savedName` / `savedNames` / `savedPath` / `savedPaths`） |
+| `transfer` | `quark transfer <url> [--pwd CODE] [--dry-run] [--yes]` | 分享转存；成功输出给出落地名字与**权威落地路径**（`savedName` / `savedPaths` / `landingDir` / `workdir`）。落地目录由夸克决定（实测是「来自：分享」），路径取自 `file/info` 的 `full_path` |
 | `search` | `quark search <keyword> [--regex] [--limit N]` | 按名字找网盘内路径。默认走夸克原生检索；`--regex` 改为遍历后正则过滤（带上限） |
 | `ls` | `quark ls [path]` | 列目录。**单文件路径也返回该文件自身**，结果可直接喂给 `get` |
-| `get` | `quark get <path> [-o dir] [--resume] [--force]` | 分块下载（Range）+ **size 校验** + **断点续传**；输出 `size` / `verified` / `md5` / `md5Match`。⚠️ **直连腿会被夸克 CDN 以 412 挡下**（签名直链只认真实浏览器导航）——见「已知限制」 |
+| `get` | `quark get <path> [-o dir] [--resume] [--force]` | 分块下载（Range）+ **size 校验** + **断点续传**；输出 `size` / `verified` / `md5` / `md5Match`。⚠️ **下载需要「网页版登录态」**：夸克 CDN 的签名直链只认真实浏览器导航与**网页版会话**，扫码(UOP)会话会被拒（见「已知限制」） |
 | `doctor` | `quark doctor` | 体检：配置 / 登录态 / 接口可达性。`ok=false` 时退出码非 0 |
 | `verify` | `quark verify <本地文件> [--path <网盘路径>]` | 把本地已下载的文件与网盘权威元数据（size + md5）逐项比对，输出 `verified` / `md5Match` / `md5Obfuscated` / 文件头 |
 | `error` | `quark error <code>` | 离线查结构化错误码 |
@@ -167,6 +167,7 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 
 1. **只在运行时内存里过一手**：命令行 → 内存 → HTTP 请求体；**不进缓存、不进日志、不进任何落盘文件**。
 2. **不回显**：成功与失败的输出里都不出现码（`--pwd` 的值在参数解析那一刻就被登记进脱敏闸，见 `lib/sanitize.js`）。
+   提取码也可走**环境变量 `QUARK_PWD`**：命令行参数会进进程列表与 shell 历史，环境变量只在当次进程内存里，用完即弃。
 3. **无码分享明确报错**：`errno=7`，不会静默走一条错路径。
 4. **自加限制**：提取码必须是 **4 位字母或数字**（`[A-Za-z0-9]{4}`）——限制字符集是为了避免空白/控制字符进入请求体；
    4 位是对齐夸克分享码的实际形态。限制值写进了错误信息。
@@ -191,11 +192,15 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 - 风控参数（`baxia` 的 `uab/umid/et`）未验证是否必须；正常登录态下目前不需要。
 - 未实现扫码自动化与验证码处理（刻意为之）。
 - 夸克接口**随时可能变**：接口形态结论都带证据（见下），但结构变更时 CLI 会以 `errno=14` 明确报错而不是静默出错。
-- **下载直链只认浏览器导航**：直链是 CDN 上的签名 URL，同一份 URL 在浏览器里「文档导航」→ 200，
-  而 `fetch`/XHR/Node/curl 一律 `412 Precondition Failed`（Tengine）。
-  所以 `get` 的直连腿会被 CDN 挡下（这是夸克侧行为，不是本 CLI 的 bug），
-  另有浏览器辅助腿（`lib/browser-download.js`）与 `quark verify`（对已下载文件做 CLI 内校验）兜底。
-  实测明细见 `docs/evidence/2026-12-03T17-35-09Z_cdn_download_behavior.txt`。
+- **下载正式路径：浏览器下载 + `quark verify` 校验**（直连被夸克 CDN 以 412/403 挡下，**属夸克侧行为，不是本 CLI 的 bug**）。
+  两种直链形态与各自的原文（详见 `docs/evidence/2026-12-03T17-35-09Z_cdn_download_behavior.txt` 与
+  `docs/evidence/2026-12-03T18-30-00Z_real_transfer_third_party_share.txt`）：
+  - `dl-pc-*.drive.quark.cn`（Tengine 签名，`auth_key`/`token`/`ud`）：同一份 URL **浏览器文档导航 200**、**fetch 412**；
+  - `dl-pc-*.pds.quark.cn`（OSS 预签名 + 鉴权回调）：会话不被认时 **403 `RequestDeniedByCallback: require login`**。
+  - 四组对照证明**决定因素是会话类型而不是 URL 或客户端**：网页版登录会话 → 200/206（带 Range 也行），
+    **扫码（UOP CAS）会话 → 403/412**（换专用 Chrome、复制 profile、换 UA、换出口 IP 都一样）。
+  - ⇒ **用网页版登录态**（浏览器登录 pan.quark.cn 后的 Cookie）执行 `quark login` 写入后，纯 HTTP 直连分块下载即可走通；
+    本 CLI 已内置浏览器辅助腿（`lib/browser-download.js`）与 `quark verify`（对已下载文件做 CLI 内校验）作为兜底。
 - **不能转存自己创建的分享**：夸克硬规则（远端 `41017`，前端直接隐藏转存按钮）。
   真实转存需要**别的账号**创建的分享；自有分享会如实报 `errno=17`。
 

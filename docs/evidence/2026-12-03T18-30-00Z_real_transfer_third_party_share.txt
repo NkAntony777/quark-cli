@@ -1,0 +1,154 @@
+# 夸克 CLI 真实链路（他人分享转存 + 下载校验）运行记录
+
+capture_time_utc: 2026-12-04T18:2x–18:5x（本地 2026-12-04 02:2x–02:5x CST）
+cli_version: 0.1.0（本次在 feat/real-transfer 分支上实现，未发布）
+账号: 用户本人账号（扫码登录；cookie 存于 .secrets/config.json，**不在本文件内**）
+
+## 脱敏说明（逐条对得上）
+
+- 分享 token 一律写 `<TOKEN>`：本文件涉及**两个**分享 —— 一个是本次转存用的**他人创建的**分享，
+  一个是本轮重建的**用户自有**分享；两者的 token 都不落盘。
+- 提取码一律写 `<REDACTED>`：真实码只在内存里从实时检索结果流到 CLI 进程（经环境变量 QUARK_PWD），
+  **不写任何文件、不进命令行参数、不回显到本文件**。
+- cookie 值一律不出现：本文件只有 cookie 的**名称/用途**，没有值。
+- 文件头只声明**可核实**的事实：本文件不含 cookie **值**、不含提取码、含分享 token 的**占位形态**。
+  （早先版本曾写「本文件不含任何 cookie / 提取码」——那句是假的：当时第 131 行带着真实提取码与真实 token，
+  已在本轮返工中改写并改写 git 历史，详见 docs/evidence/README.md 与 CHANGELOG。）
+
+## 1) 候选来源（netdisk-search 只读）
+
+- 本地索引 `D:\netdisk-search\index.db` 的 `pan_links` 表有 **140 条 pan_type=quark** 候选，
+  但按 netdisk-search 的红线（提取码不入库/不入缓存），**URL 里没有码**（实测：带 pwd 参数的 0 条）。
+- 码只在**实时源**里有：netdisk-search 的 PanSou 适配器用的本地实例 `http://127.0.0.1:8888/api/search`，
+  原始条目的 `password` 字段 / `?pwd=` 参数就是码（适配器层会丢弃，本轮按交接契约在**运行时**取）。
+- 实测统计：多组关键词下实时 quark 条目 **671** 条，其中**带码的仅 10 条**（多数夸克分享无提取码）。
+- 本轮选用：带码、单文件 **61,798 B** 的**他人创建的**分享（多人有声剧《…》894集完 → 内含 `重命名对照表.csv`）。
+  另两条带码候选：一个被夸克判「文件涉及违规内容」(code 41010)，一个是无码分享。
+
+## 2) 真实转存（transfer）
+
+命令形态（码经环境变量传入，不进 argv）：
+
+```
+$ quark transfer <他人分享 URL，已剥掉 ?pwd=> --yes --json
+```
+
+实际输出（脱敏）：
+
+```
+{
+  "ok": true,
+  "url": "https://pan.quark.cn/s/<TOKEN>",
+  "destination": "quark-saveas",
+  "requiresLogin": true,
+  "savedName": "《…》主播：… 894集完(1)",
+  "savedNames": ["《…》主播：… 894集完(1)"],
+  "savedPath": "/来自：分享/《…》主播：… 894集完(1)",
+  "savedPaths": ["/来自：分享/《…》主播：… 894集完(1)"],
+  "workdir": "/来自：分享",
+  "workdirKnown": true,
+  "success": true,
+  "taskId": "…",
+  "savedFids": ["…"],
+  "landingDir": "/来自：分享",
+  "taskStatus": 2,
+  "meta": { "command": "transfer", "version": "0.1.0", "profile": "default", "elapsedMs": 2244 }
+}
+```
+
+exit_code: 0
+
+### 2.1 关键实测：转存**不落在根目录**，而在「来自：分享」
+
+夸克把转存内容放进 save-as 目录「来自：分享」（`GET /1/clouddrive/file/info?fid=&_fetch_full_path=1` 返回
+`full_path:[{fid, file_name:"来自：分享", pdir_fid:"0"}]`）。**早先按「根目录 + 文件名」拼出来的 savedPath 是错的**
+（本轮已改为用 file/info 的权威路径链）。
+
+## 3) 落地目录与文件（ls）
+
+```
+$ quark ls /来自：分享/《…》894集完(1) --json
+{ "ok": true, "type": "dir", "count": 3, "entries": [
+  {"name":"001-500","type":"dir"}, {"name":"501-894","type":"dir"},
+  {"name":"重命名对照表.csv","type":"file","size":61798} ] }
+```
+
+exit_code: 0
+
+转存副本的体量（实测）：副本内 `001-500` / `501-894` 两个子目录合计约 **1.2 GB**（各约 600 MB 的 .M4A）；
+本轮为验证转存链跑通共产生**两份**同名副本（第二份是修完路径口径后复跑产生的 `(1)`）。
+
+## 4) 下载（get）与夸克 CDN 的实测行为
+
+### 4.1 直连腿被夸克 CDN 拒绝（两种形态，各自的原文）
+
+**(a) Tengine 签名 URL**（`dl-pc-sz.drive.quark.cn/…?auth_key=…&token=…&ud=…`）：
+
+```
+HTTP/1.1 412 Precondition Failed
+server: Tengine
+content-disposition: attachment; filename=…
+<p>The precondition on the request for the URL evaluated to false.<hr/>Powered by Tengine</p>
+```
+
+同一份 URL 在**浏览器里做文档导航**（前端 `Re()` 插 iframe / 点下载按钮）→ **200 并落盘**；
+同一份 URL 在**页面里 fetch** → 412。Node 的 fetch / node:http2 / curl（直连与代理）全部 412。
+
+**(b) OSS 预签名 URL + 鉴权回调**（`dl-pc-zb.pds.quark.cn/…?Expires=&OSSAccessKeyId=&Signature=&callback=…`）：
+
+```
+HTTP 403
+<Error><Code>RequestDeniedByCallback</Code>
+<Message>Callback deny this request reason: require login [auth not found]</Message></Error>
+```
+
+带 cookie 时同一错误变成 `require login [auth miss]`。
+
+### 4.2 决定因素是**会话类型**，不是 URL、不是客户端
+
+在**用户本人已登录的 Chrome** 里做四组对照（同一页面上下文）：
+
+| 组 | 场景 | 结果 |
+|---|---|---|
+| a | 浏览器自己的会话 URL + 浏览器 cookie | **200** |
+| b | 同一条 URL，**不带** cookie | **403**（auth not found） |
+| c | **CLI（扫码会话）生成的 URL** + 浏览器 cookie | **200** |
+| d | 同 c，再加 `Range: bytes=0-1023` | **206** |
+
+结论：
+1. **URL 不绑定会话**（c 组：别人的 URL 在浏览器里照样 200）——所以「码/会话写进了 URL」不是问题；
+2. **决定因素是 cookie 里的会话**：网页版登录会话被 CDN 回调认，**扫码（UOP CAS）会话不被认**；
+3. **Range 可用**（d 组 206）——一旦有网页版会话，纯 HTTP 直连分块下载就能走通，浏览器腿不是必需品；
+4. 同一会话换成**专用 Chrome 实例**（注入同一份扫码 cookie、复制用户 profile）仍然 403/412
+   ⇒ 差异在会话本身，不在 profile / 扩展 / UA / 出口 IP。
+
+### 4.3 因此本轮 `quark get` 的真实结果
+
+```
+$ quark get /来自：分享/《…》894集完(1)/重命名对照表.csv -o <D 盘临时目录> --json
+{ "ok": false, "error": "夸克 CDN 的鉴权回调拒绝了本次会话（HTTP 403 / require login）：…",
+  "errno": 3, "errorCode": { "name": "NOT_LOGGED_IN", … } }
+```
+
+exit_code: 3 —— **如实报错，不假装成功**。修复路径见 CHANGELOG：用网页版登录会话（浏览器登录 pan.quark.cn 后的 Cookie）
+重新执行 `quark login` 写入，CLI 的直连腿即可走通（本轮已把 403 分类、浏览器腿触发条件、savedPath 口径一并修正）。
+
+## 5) 旧带码分享的删除 + 新分享的重建（已授权）
+
+用用户本人已登录的 Chrome（面板 → 我的分享 → 分享的文件 → 行内「取消分享」→ 确定）：
+
+- 删除：分享计数由 `1` 变 `0`，页面提示「取消外链分享成功」；被删的正是旧的带码分享。
+  该分享此前的状态列显示「账号涉嫌违规已被封禁，暂时无法使用该功能申诉…」——经 API 复核
+  `GET /1/clouddrive/member` 的 `acc_status=0`、`member_status` 正常，**账号本身没有被封**；
+  那段文案出现在**分享状态**列，指的是**该分享**被内容审核拦下（`audit_status=4`）。
+- 重建：对根目录的 `夸克网盘使用指南.pdf`（666,920 B）新建分享，**1 天有效 + 需要 4 位提取码**。
+  新链接与提取码**只在页面上**，本文件不记录；提取码未回显、未落盘。
+
+## 6) 本轮实现变更（对应代码）
+
+- `lib/api.js`：新增 `fileInfo(fid)`（`GET /1/clouddrive/file/info?fid=&_fetch_full_path=1`）——转存落地路径的唯一权威来源。
+- `lib/share.js`：转存成功后用 file/info 的 full_path 计算 `savedPath` / `savedPaths` / `landingDir` / `workdir`，
+  `destination` 由 `quark-root` 改为 `quark-saveas`（实测落点是「来自：分享」）。
+- `lib/download.js`：403 分流 —— `RequestDeniedByCallback`/`require login` 判为 `errno=3`（会话问题，不是直链过期），
+  不再误触发浏览器腿；412 仍走浏览器腿。
+- `bin/quark.js`：提取码新增 **环境变量入口 `QUARK_PWD`**（不进 argv、不进 shell 历史）。

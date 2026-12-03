@@ -257,8 +257,17 @@ async function cmdTransfer(args, ctx) {
 
   if (!dryRun) assertLoggedIn(cred);
 
+  // 提取码来源：--pwd（命令行）优先；否则读环境变量 QUARK_PWD。
+  //
+  // 为什么加环境变量入口：命令行参数会进**进程列表与 shell 历史**，
+  // 提取码是分享访问凭证，不该留在那儿。环境变量只在当次进程内存里，
+  // 用完即弃（且不会进入任何落盘文件）。
+  const pwdFromEnv = typeof process.env.QUARK_PWD === "string" ? process.env.QUARK_PWD : undefined;
+  const password = typeof args.flags.pwd === "string" ? args.flags.pwd : pwdFromEnv;
+  if (password) sanitize.registerSecret(password);
+
   const result = await shareLib.transferShare(client, url, {
-    password: typeof args.flags.pwd === "string" ? args.flags.pwd : undefined,
+    password,
     dryRun,
     confirm,
   });
