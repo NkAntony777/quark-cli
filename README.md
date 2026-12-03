@@ -1,0 +1,207 @@
+# quark-cli — 夸克网盘 CLI
+
+> 夸克网盘的「检索 → 资源候选 → 交接清单 → 转存 → 下载」执行端。
+> 命令形态、输出信封、退出码语义与 [baiduwangpan-cli](https://github.com/NkAntony777/baiduwangpan-cli)（下称 **bdp**）同口径，
+> 契约来源见 netdisk-search 的 `docs/architecture.md` §12.5。
+
+本 CLI **只负责**：分享转存、网盘内检索、目录列举、分块下载与落盘校验。
+它**不**做：不代理下载、不镜像正文、不建网盘索引、不收集账号凭据入库。
+
+---
+
+## 安装
+
+要求 **Node.js ≥ 22.16**（本仓库在 Node 24.20 上验证）。
+
+```powershell
+# 从源码跑
+node bin/quark.js --help
+
+# 全局安装（可选）
+npm install -g .
+
+# Windows 上把 npm 缓存指到 D 盘（别往 C 盘写产物）
+npm config set cache D:\npm-cache
+```
+
+零运行时依赖（只用 Node 内置模块），因此 `npm install` 不会往 C 盘拉任何东西。
+
+## 登录
+
+夸克的 Web API 用**纯 Cookie** 鉴权（无 Bearer Token）。登录态在浏览器里产生，本 CLI 只消费。
+
+**可复现的步骤（推荐）**
+
+1. 用 Chrome/Edge 打开 <https://pan.quark.cn/> 并登录；
+2. F12 → Network → 随便点一个请求 → Request Headers → 复制整条 `Cookie:`；
+3. 把它交给 CLI（**两种方式都不会把码写进命令行历史**，但环境变量方式更短）：
+
+```powershell
+# 方式 A：环境变量（临时）
+$env:QUARK_COOKIE = "<把整条 Cookie 粘到这里>"
+
+# 方式 B：写入本地配置（推荐长期使用）
+Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
+# 或：$env:QUARK_COOKIE = "..."; node bin/quark.js login
+```
+
+配置文件位置：`%QUARK_CONFIG_DIR%\config.json`（默认 `%USERPROFILE%\.quark-cli\config.json`）。
+写盘时会收紧 ACL（同机其他用户读不到明文 Cookie）。
+
+**关键 Cookie 字段**：`__pus` / `__puus`（会话）、`__kp`（登录标志）、`__uid` / `__kps`（账号标识）、`__chkey`。
+前端退出登录时会清 `__pus,__puus,__kp,__kps,__uid,__ktd`。
+
+**关于扫码 / 验证码**：本 CLI **不做**扫码自动化，也**绝不绕过**任何人机校验。
+夸克 Web 端的二维码登录由三个接口组成（`uop.quark.cn/cas/ajax/getTokenForQrcodeLogin` → 扫码页
+`su.quark.cn/4_eMHBJ?token=…` → `uop.quark.cn/cas/ajax/getServiceTicketByQrcodeToken`），
+**人工扫码**后由浏览器拿到 Cookie，再按上面交给 CLI。
+若接口返回需要人工介入，CLI 会以 `errno=8`（HUMAN_INTERACTION_REQUIRED）停下并说明原因。
+
+**没登录时**：`doctor` 的 `login.ok=false`，退出码 **3**；其它命令返回 `errno=3` 且退出码 **3**。
+
+## 命令表
+
+| 命令 | 形态 | 说明 |
+|---|---|---|
+| `transfer` | `quark transfer <url> [--pwd CODE] [--dry-run] [--yes]` | 分享转存到**网盘根目录**；成功输出给出落地名字（`savedName` / `savedNames` / `savedPath` / `savedPaths`） |
+| `search` | `quark search <keyword> [--regex] [--limit N]` | 按名字找网盘内路径。默认走夸克原生检索；`--regex` 改为遍历后正则过滤（带上限） |
+| `ls` | `quark ls [path]` | 列目录。**单文件路径也返回该文件自身**，结果可直接喂给 `get` |
+| `get` | `quark get <path> [-o dir] [--resume] [--force]` | 分块下载（Range）+ **size 校验** + **断点续传**；输出 `size` / `verified` / `md5` / `md5Match` |
+| `doctor` | `quark doctor` | 体检：配置 / 登录态 / 接口可达性。`ok=false` 时退出码非 0 |
+| `error` | `quark error <code>` | 离线查结构化错误码 |
+| `login` | `quark login` | 从环境变量或标准输入写入登录态（**不接受命令行明文 Cookie**） |
+| `profile` | `quark profile` | 列出 profile（Cookie 掩码） |
+
+全局选项：`--json`（输出 JSON 信封）、`--no-meta`、`--profile NAME`、`--verbose`、`--help`、`--version`。
+
+## 输出信封
+
+成功：
+
+```json
+{
+  "ok": true,
+  "path": "/movie.bin",
+  "fid": "f1",
+  "name": "movie.bin",
+  "size": 12345,
+  "verified": true,
+  "verifiedBy": "size",
+  "md5": "…",
+  "md5Match": null,
+  "localPath": "D:\\downloads\\movie.bin",
+  "meta": { "command": "get", "version": "0.1.0", "profile": "default", "elapsedMs": 812 }
+}
+```
+
+失败（**必须**带 `error`，建议带 `errno` 与结构化 `errorCode`）：
+
+```json
+{
+  "ok": false,
+  "error": "该分享需要提取码，但没有提供。提取码必须是 4 位字母或数字（[A-Za-z0-9]{4}）；请加 --pwd <4位字母数字>。无提取码分享本 CLI 不支持（不会静默走错路径）。",
+  "errno": 7,
+  "errorCode": {
+    "errno": 7,
+    "name": "EXTRACTION_CODE_ERROR",
+    "description": "提取码缺失或格式不合法。",
+    "severity": "user-error",
+    "retryable": false,
+    "action": "用 --pwd <4位字母数字> 提供提取码；无提取码的分享本 CLI 不支持，请换分享或直接下载。"
+  },
+  "meta": { "command": "transfer", "version": "0.1.0", "profile": "default", "elapsedMs": 3 }
+}
+```
+
+## 退出码
+
+| 码 | 含义 | 可重试 |
+|---|---|---|
+| 0 | 成功 | — |
+| 1 | 一般失败 | 视 `errorCode.retryable` |
+| 2 | 用法错误（缺参数/未知选项/缺 `--yes`） | 否 |
+| 3 | 未登录 / 登录态失效 | 否（要人工） |
+| 5 | size 校验失败 | 否（重下或查链路） |
+| 6 | 路径或分享不存在 | 否 |
+| 7 | 提取码缺失或非法 | 否（换码） |
+| 8 | 需要人工介入（扫码/验证码） | 否 |
+| 9 | 批量部分失败 | 部分 |
+| 10 | 网络错误 | 是 |
+| 11 | 被限流 | 是 |
+| 12 | 下载直链过期 | 是 |
+| 13 | 分享失效 / stoken 过期 | 否 |
+| 15 | 下载中断 | 是（用 `--resume`） |
+| 16 | 不支持的能力 | 否 |
+
+> 与 bdp 的差异：bdp 只有 0/1 两种退出码；本 CLI 给出可判定的细分码，语义仍是「0 = 成功，非 0 = 失败」。
+
+## 错误码表
+
+结构化错误码共 `N` 条（用 `quark error <code> --json` 查，`N` 以实际输出为准；表里有的条目见 `lib/error-codes.js`）：
+
+- CLI 自身 errno：`1` GENERIC_FAILURE、`2` USAGE_ERROR、`3` NOT_LOGGED_IN、`4` REMOTE_REJECTED、`5` VERIFY_FAILED、
+  `6` NOT_FOUND、`7` EXTRACTION_CODE_ERROR、`8` HUMAN_INTERACTION_REQUIRED、`9` PARTIAL_FAILURE、
+  `10` NETWORK_ERROR、`11` RATE_LIMITED、`12` DOWNLOAD_URL_EXPIRED、`13` SHARE_EXPIRED、
+  `14` API_ENVELOPE_ERROR、`15` DOWNLOAD_INTERRUPTED、`16` UNSUPPORTED；
+- 夸克远端业务码（实测）：`31001` 需登录、`31004` 需登录、`41006` 分享不存在、`41008` 需要访问码、
+  `41016` stoken 过期、`14001` 参数不合法。
+
+每条都有 `name` / `description` / `severity` / `retryable` / `action`，Agent 可据此判断「退避重试」还是「要人介入」。
+`--verbose` 会额外给出 `internalDetail`（实测记录与排查线索）。
+
+## 提取码口径（硬要求）
+
+1. **只在运行时内存里过一手**：命令行 → 内存 → HTTP 请求体；**不进缓存、不进日志、不进任何落盘文件**。
+2. **不回显**：成功与失败的输出里都不出现码（`--pwd` 的值在参数解析那一刻就被登记进脱敏闸，见 `lib/sanitize.js`）。
+3. **无码分享明确报错**：`errno=7`，不会静默走一条错路径。
+4. **自加限制**：提取码必须是 **4 位字母或数字**（`[A-Za-z0-9]{4}`）——限制字符集是为了避免空白/控制字符进入请求体；
+   4 位是对齐夸克分享码的实际形态。限制值写进了错误信息。
+5. 链接里带的 `?pwd=` 参数会被归一化剥离，输出里的链接永远是干净的 `https://pan.quark.cn/s/<token>`。
+
+## 已知限制
+
+- **没有权威 md5**：夸克接口不返回文件 md5，所以 `md5Match` 为 **null**（表示「未知」），不是 false。
+  `verified=true` 来自 **size 校验**（`verifiedBy: "size"`）。
+- **路径定位靠逐段下钻**：前端 Web 端也没有「路径 → fid」的通用接口（`file/info/path_list` 在 4.6.9 bundle 里只有封装、没有调用点，
+  请求体字段未确认），所以本 CLI 用 `file/sort` 逐层匹配 `file_name`。深目录会多次往返。
+- **转存落点是网盘根目录**：夸克没有 bdp 的「引擎当前工作目录」概念，`destination` 固定为 `quark-root`，
+  `savedPath` 形如 `/目录名`。
+- `search --regex` 会遍历目录树（默认上限 2000 项 / 8 层），**不是**批量抓取正文。
+- 只支持**单文件**下载；目录请逐个文件下载（本 CLI 不做 zip 打包）。
+- 风控参数（`baxia` 的 `uab/umid/et`）未验证是否必须；正常登录态下目前不需要。
+- 未实现扫码自动化与验证码处理（刻意为之）。
+- 夸克接口**随时可能变**：接口形态结论都带证据（见下），但结构变更时 CLI 会以 `errno=14` 明确报错而不是静默出错。
+
+## 与 bdp 的差异（口径对齐的具体位置）
+
+| 项 | bdp | quark-cli |
+|---|---|---|
+| 信封 | 命令字段 + `meta` | 同 |
+| 失败信封 | `error` + `errno?` + `errorCode` | 同 |
+| 退出码 | 0 / 1 | 0 + 细分语义码（见上表） |
+| `ls` 单文件 | 只列目录（返回空） | **单文件也返回该文件**（契约要求） |
+| `get` 的 md5 | 混淆值，`md5Match` 可能为 null | 无权威 md5，`md5Match` 为 null；`verified` 靠 size |
+| 落点 | 引擎当前工作目录 | 网盘根目录（`quark-root`） |
+| 凭据 | BDUSS/STOKEN | Cookie（`__pus`/`__puus`/…） |
+
+## 开发与测试
+
+```powershell
+npm test          # node --test test/*.test.js，全离线（HTTP 层用本地假服务器）
+npm run test:evidence
+```
+
+测试**不依赖真实账号**：HTTP 层用 `test/helpers/fake-server.js` 起本地假服务器，把请求形态（方法/路径/query/请求体/请求头）
+钉成断言。提取码测试用**合成夹具**，并断言产物与输出里没有码。
+
+## 证据
+
+夸克 Web API 的端点、请求头、登录态形态**不是凭印象写的**，全部来自真实前端 bundle 与匿名探测：
+
+- 规格文档：[`docs/quark-api.md`](docs/quark-api.md)
+- 抓取记录：[`docs/evidence/`](docs/evidence/)（带时间戳，含 sha256 与原始响应）
+- 复现脚本：`scripts/evidence/`
+
+## 许可证
+
+MIT，见 [LICENSE](LICENSE)。

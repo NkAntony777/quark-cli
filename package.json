@@ -1,0 +1,35 @@
+{
+  "name": "quark-cli",
+  "version": "0.1.0",
+  "description": "夸克网盘 CLI — 分享转存 · 目录检索 · 分块下载 (Agent 友好, 与 bdp 同口径)",
+  "main": "lib/index.js",
+  "bin": {
+    "quark": "bin/quark.js"
+  },
+  "scripts": {
+    "start": "node bin/quark.js",
+    "test": "node --test test/*.test.js",
+    "test:evidence": "node scripts/check-evidence.js"
+  },
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "dependencies": {},
+  "license": "MIT",
+  "keywords": [
+    "quark",
+    "netdisk",
+    "pan",
+    "cli",
+    "agent",
+    "quark-pan",
+    "quark-cloud-drive"
+  ],
+  "files": [
+    "bin/",
+    "lib/",
+    "scripts/check-evidence.js"
+  ],
+  "private": true,
+  "author": "Antony"
+}

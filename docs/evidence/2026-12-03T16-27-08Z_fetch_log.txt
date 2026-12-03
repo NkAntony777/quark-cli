@@ -1,0 +1,306 @@
+# quark web bundle fetch log
+# fetch_time_utc: 2026-12-03T16:27:08.010Z
+# node: v24.20.0  platform: win32 x64
+# base_url: https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.9/
+
+=== share.js ===
+request_url: https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.9/share.js
+request_method: GET
+request_headers:
+  user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
+  accept: */*
+  accept-language: zh-CN,zh;q=0.9
+  referer: https://pan.quark.cn/
+  origin: https://pan.quark.cn
+response_status: 200 OK
+response_status_text: OK
+response_url_final: https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.9/share.js
+response_headers:
+  access-control-allow-origin: *
+  age: 86092
+  ali-swift-global-savetime: 1796229136
+  cache-control: max-age=2592000,s-maxage=86400
+  connection: keep-alive
+  content-encoding: gzip
+  content-length: 351456
+  content-md5: CYtocyDywvZihvMozE6pCg==
+  content-type: application/javascript
+  date: Wed, 02 Dec 2026 16:32:16 GMT
+  eagleid: b73dec2d17963152280738777e
+  server: Tengine
+  timing-allow-origin: *
+  vary: Accept-Encoding
+  via: cache37.l2et135-6[0,0,200-0,H], cache38.l2et135-6[1,0], cache38.l2et135-6[1,0], cache14.cn8755[0,0,200-0,H], cache25.cn8755[3,0]
+  x-cache: HIT TCP_MEM_HIT dirn:-2:-2
+  x-oss-hash-crc64ecma: 3536613628600753030
+  x-oss-object-type: Normal
+  x-oss-request-id: 6B1048100E72C13034C92B26
+  x-oss-server-time: 24
+  x-oss-storage-class: Standard
+  x-source-scheme: https
+  x-swift-cachetime: 363
+  x-swift-savetime: Thu, 03 Dec 2026 16:26:13 GMT
+bytes: 1111469
+sha256: 613ea7f8f97dd81b745819f6a86c6eb28f8b9dfa72fd2fa4db91170633ad88a5
+elapsed_ms: 725
+saved_to: <repo>\docs\evidence\2026-12-03T16-27-08Z_share.js
+
+=== index.js ===
+request_url: https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.9/index.js
+request_method: GET
+request_headers:
+  user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
+  accept: */*
+  accept-language: zh-CN,zh;q=0.9
+  referer: https://pan.quark.cn/
+  origin: https://pan.quark.cn
+response_status: 200 OK
+response_status_text: OK
+response_url_final: https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.9/index.js
+response_headers:
+  access-control-allow-origin: *
+  age: 1813
+  ali-swift-global-savetime: 1796313415
+  cache-control: max-age=2592000,s-maxage=86400
+  connection: keep-alive
+  content-encoding: gzip
+  content-length: 1994003
+  content-md5: P+vBdafpQpJ1n2q3ZfrkGw==
+  content-type: application/javascript
+  date: Thu, 03 Dec 2026 15:56:55 GMT
+  eagleid: b73dec2d17963152287391705e
+  server: Tengine
+  timing-allow-origin: *
+  vary: Accept-Encoding
+  via: cache33.l2et135-6[0,6,200-0,H], cache10.l2et135-6[8,0], cache10.l2et135-6[9,0], cache2.cn8755[0,0,200-0,H], cache25.cn8755[1,0]
+  x-cache: HIT TCP_MEM_HIT dirn:-2:-2
+  x-oss-hash-crc64ecma: 15229300603493545536
+  x-oss-object-type: Normal
+  x-oss-request-id: 6B119147F5FC26383269501A
+  x-oss-server-time: 30
+  x-oss-storage-class: Standard
+  x-source-scheme: https
+  x-swift-cachetime: 84641
+  x-swift-savetime: Thu, 03 Dec 2026 16:26:14 GMT
+bytes: 5886808
+sha256: 2b7edfcb64cdd6d649960f8ce02a54c257b45af3ef76a537a5d83ef33da3eb83
+elapsed_ms: 1819
+saved_to: <repo>\docs\evidence\2026-12-03T16-27-08Z_index.js
+
+=== vendor.js ===
+request_url: https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.9/vendor.js
+request_method: GET
+request_headers:
+  user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36
+  accept: */*
+  accept-language: zh-CN,zh;q=0.9
+  referer: https://pan.quark.cn/
+  origin: https://pan.quark.cn
+response_status: 200 OK
+response_status_text: OK
+response_url_final: https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.9/vendor.js
+response_headers:
+  access-control-allow-origin: *
+  age: 4974
+  ali-swift-global-savetime: 1796310256
+  cache-control: max-age=2592000,s-maxage=86400
+  connection: keep-alive
+  content-encoding: gzip
+  content-length: 1199093
+  content-md5: ZKC4+QNxo/tmtrRMfo0cJg==
+  content-type: application/javascript
+  date: Thu, 03 Dec 2026 15:04:16 GMT
+  eagleid: b73dec2d17963152305584379e
+  server: Tengine
+  timing-allow-origin: *
+  vary: Accept-Encoding
+  via: cache19.l2et135-6[0,0,200-0,H], cache3.l2et135-6[2,0], cache3.l2et135-6[2,0], cache4.cn8755[0,0,200-0,H], cache25.cn8755[2,0]
+  x-cache: HIT TCP_MEM_HIT dirn:-2:-2
+  x-oss-hash-crc64ecma: 18157108401191167317
+  x-oss-object-type: Normal
+  x-oss-request-id: 6B1184F047AC0A3432D8240B
+  x-oss-server-time: 23
+  x-oss-storage-class: Standard
+  x-source-scheme: https
+  x-swift-cachetime: 81482
+  x-swift-savetime: Thu, 03 Dec 2026 16:26:14 GMT
+bytes: 3604481
+sha256: 0cda6fbd5790ad8bd19cea247fb0c14f2f1fa0b909acc3f11465a72e18a567e0
+elapsed_ms: 949
+saved_to: <repo>\docs\evidence\2026-12-03T16-27-08Z_vendor.js
+
+# ===== ANONYMOUS RUNTIME PROBES (read-only, no credentials, no write ops) =====
+# probe_time_utc: 2026-12-03T16:31:28.736Z
+# common_query: pr=ucpro&fr=pc&uc_param_str=
+
+=== P1 config (with origin/referer) ===
+request: GET https://drive-pc.quark.cn/1/clouddrive/config?pr=ucpro&fr=pc&uc_param_str=
+request_headers: {"user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36","accept":"*/*","accept-language":"zh-CN,zh;q=0.9","origin":"https://pan.quark.cn","referer":"https://pan.quark.cn/"}
+response_status: 401
+  hdr access-control-allow-credentials: true
+  hdr access-control-allow-origin: https://pan.quark.cn
+  hdr cache-control: no-cache, no-store, max-age=0, must-revalidate
+  hdr connection: keep-alive
+  hdr content-type: application/json;charset=UTF-8
+  hdr date: Thu, 03 Dec 2026 16:31:28 GMT
+  hdr eagleeye-traceid: 213e024d17963154889326959e1350
+  hdr expires: 0
+  hdr pragma: no-cache
+  hdr s-brt: 18
+  hdr s-rt: 19
+  hdr server: Tengine
+  hdr strict-transport-security: max-age=31536000 ; includeSubDomains, max-age=31536000
+  hdr transfer-encoding: chunked
+  hdr ups-target-key: ingress-controller-global-na610.uc-ude.vipserver
+  hdr vary: Origin
+  hdr x-application-context: clouddrive-api:dev,online,quark:9019
+  hdr x-content-type-options: nosniff
+  hdr x-frame-options: DENY
+  hdr x-protocol: HTTP/1.1
+  hdr x-req-id: 95rw5e-2bcdd5f353a369
+  hdr x-xss-protection: 1; mode=block
+response_body: {"status":401,"code":31001,"message":"require login [guest]","req_id":"95rw5e-2bcdd5f353a369","timestamp":1796315488}
+elapsed_ms: 266
+
+=== P2 config (no origin/referer) ===
+request: GET https://drive-pc.quark.cn/1/clouddrive/config?pr=ucpro&fr=pc&uc_param_str=
+request_headers: {"user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36","accept":"*/*","accept-language":"zh-CN,zh;q=0.9"}
+response_status: 401
+  hdr cache-control: no-cache, no-store, max-age=0, must-revalidate
+  hdr connection: keep-alive
+  hdr content-type: application/json;charset=UTF-8
+  hdr date: Thu, 03 Dec 2026 16:31:29 GMT
+  hdr eagleeye-traceid: 213e028f17963154897645841e0ef2
+  hdr expires: 0
+  hdr pragma: no-cache
+  hdr s-brt: 5
+  hdr s-rt: 6
+  hdr server: Tengine
+  hdr strict-transport-security: max-age=31536000 ; includeSubDomains, max-age=31536000
+  hdr transfer-encoding: chunked
+  hdr ups-target-key: ingress-controller-global-na610.uc-ude.vipserver
+  hdr x-application-context: clouddrive-api:dev,online,quark:9019
+  hdr x-content-type-options: nosniff
+  hdr x-frame-options: DENY
+  hdr x-protocol: HTTP/1.1
+  hdr x-req-id: 97ljrm-2bcdd5f4f3c40b
+  hdr x-xss-protection: 1; mode=block
+response_body: {"status":401,"code":31001,"message":"require login [guest]","req_id":"97ljrm-2bcdd5f4f3c40b","timestamp":1796315489}
+elapsed_ms: 811
+
+=== P3 member (anonymous) ===
+request: GET https://drive-member-h.quark.cn/1/clouddrive/member?pr=ucpro&fr=pc&uc_param_str=fetch_subscribe=true&_ch=home&fetch_identity=true
+request_headers: {"user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36","accept":"*/*","accept-language":"zh-CN,zh;q=0.9","origin":"https://pan.quark.cn","referer":"https://pan.quark.cn/"}
+ERROR: fetch failed
+
+=== P4 sharepage/token (bogus pwd_id) ===
+request: POST https://drive-h.quark.cn/1/clouddrive/share/sharepage/token?pr=ucpro&fr=pc&uc_param_str=
+request_headers: {"user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36","accept":"*/*","accept-language":"zh-CN,zh;q=0.9","origin":"https://pan.quark.cn","referer":"https://pan.quark.cn/","content-type":"application/json"}
+request_body: {"pwd_id":"00000000000000000000000000000000","passcode":"","support_visit_limit_private_share":true}
+response_status: 404
+  hdr access-control-allow-credentials: true
+  hdr access-control-allow-origin: https://pan.quark.cn
+  hdr cache-control: no-cache, no-store, max-age=0, must-revalidate
+  hdr connection: keep-alive
+  hdr content-encoding: gzip
+  hdr content-type: application/json;charset=UTF-8
+  hdr date: Thu, 03 Dec 2026 16:31:30 GMT
+  hdr eagleeye-traceid: 213e038317963154900514107e2ec3
+  hdr expires: 0
+  hdr pragma: no-cache
+  hdr server: Tengine/Aserver
+  hdr set-cookie: __sdid=AATEAH5AbOHFHYQg+mVVoj/Y4AUcxq3RCThOCwFCS9mCAutvOqCH6Y+JczMhKol/cCk=; Max-Age=2592000; Expires=Sat, 02-Jan-2027 16:31:30 GMT; Domain=quark.cn; Path=/
+  hdr strict-transport-security: max-age=31536000 ; includeSubDomains
+  hdr transfer-encoding: chunked
+  hdr vary: Accept-Encoding, Origin
+  hdr x-application-context: clouddrive-api:dev,online,quark:9019
+  hdr x-content-type-options: nosniff
+  hdr x-frame-options: DENY
+  hdr x-req-id: 977k8d-2bcdd5f58299e4
+  hdr x-xss-protection: 1; mode=block
+response_body: {"status":404,"code":41006,"message":"分享不存在","req_id":"977k8d-2bcdd5f58299e4","timestamp":1796315490,"metadata":{"_t_group":"0:_s_vp:1","_g_group":"10:_s_wb_atc:1;8:_s_goback_auto_save:1;7:_s_goback_app_pop:1;0:_s_vp:1;4:_s_wl:1;1:_s_ap:0;2:_s_bp:1;11:_s_unsupported_preview_guide_back:0;3:_s_vtp:1;12:_s_login_auto_save:1"}}
+elapsed_ms: 272
+
+=== P5 sharepage/detail (bogus) ===
+request: GET https://drive-h.quark.cn/1/clouddrive/share/sharepage/detail?pr=ucpro&fr=pc&uc_param_str=ver=2&pwd_id=00000000000000000000000000000000&stoken=bogus&pdir_fid=0&force=0&_page=1&_size=50&_fetch_total=1
+request_headers: {"user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36","accept":"*/*","accept-language":"zh-CN,zh;q=0.9","origin":"https://pan.quark.cn","referer":"https://pan.quark.cn/"}
+response_status: 400
+  hdr access-control-allow-credentials: true
+  hdr access-control-allow-origin: https://pan.quark.cn
+  hdr cache-control: no-cache, no-store, max-age=0, must-revalidate
+  hdr connection: keep-alive
+  hdr content-type: application/json;charset=UTF-8
+  hdr date: Thu, 03 Dec 2026 16:31:30 GMT
+  hdr eagleeye-traceid: 213e038317963154901194113e2ec3
+  hdr expires: 0
+  hdr pragma: no-cache
+  hdr server: Tengine/Aserver
+  hdr set-cookie: __sdid=AASp7hVZZ5/ISeHJ2qlR6znHH0y8F5l28LWNc6cx03f0I5sd4bv0CPRwagWT0R74XEw=; Max-Age=2592000; Expires=Sat, 02-Jan-2027 16:31:30 GMT; Domain=quark.cn; Path=/
+  hdr strict-transport-security: max-age=31536000 ; includeSubDomains
+  hdr transfer-encoding: chunked
+  hdr vary: Origin
+  hdr x-application-context: clouddrive-api:dev,online,quark:9019
+  hdr x-content-type-options: nosniff
+  hdr x-frame-options: DENY
+  hdr x-req-id: 99fk1a-2bcdd5f5a4fe27
+  hdr x-xss-protection: 1; mode=block
+response_body: {"status":400,"code":14001,"message":"Bad Parameter: [分享链接不存在]","req_id":"99fk1a-2bcdd5f5a4fe27","timestamp":1796315490,"metadata":{"_t_group":"0:_s_vp:1","_g_group":"10:_s_wb_atc:1;8:_s_goback_auto_save:1;7:_s_goback_app_pop:1;0:_s_vp:1;4:_s_wl:1;1:_s_ap:0;2:_s_bp:1;11:_s_unsupported_preview_guide_back:0;3:_s_vtp:1;12:_s_login_auto_save:1"}}
+elapsed_ms: 68
+
+=== P6 file/sort root (anonymous) ===
+request: GET https://drive-pc.quark.cn/1/clouddrive/file/sort?pr=ucpro&fr=pc&uc_param_str=pdir_fid=0&_page=1&_size=10&_fetch_total=1&_fetch_sub_dirs=0&_sort=file_type:asc,file_name:asc
+request_headers: {"user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36","accept":"*/*","accept-language":"zh-CN,zh;q=0.9","origin":"https://pan.quark.cn","referer":"https://pan.quark.cn/"}
+response_status: 401
+  hdr access-control-allow-credentials: true
+  hdr access-control-allow-origin: https://pan.quark.cn
+  hdr cache-control: no-cache, no-store, max-age=0, must-revalidate
+  hdr connection: keep-alive
+  hdr content-type: application/json;charset=UTF-8
+  hdr date: Thu, 03 Dec 2026 16:31:30 GMT
+  hdr eagleeye-traceid: 213e024d17963154901847105e1350
+  hdr expires: 0
+  hdr pragma: no-cache
+  hdr s-brt: 6
+  hdr s-rt: 6
+  hdr server: Tengine
+  hdr strict-transport-security: max-age=31536000 ; includeSubDomains, max-age=31536000
+  hdr transfer-encoding: chunked
+  hdr ups-target-key: ingress-controller-global-na610.uc-ude.vipserver
+  hdr vary: Origin
+  hdr x-application-context: clouddrive-api:dev,online,quark:9019
+  hdr x-content-type-options: nosniff
+  hdr x-frame-options: DENY
+  hdr x-protocol: HTTP/1.1
+  hdr x-req-id: 99mi46-2bcdd5f5c54ec2
+  hdr x-xss-protection: 1; mode=block
+response_body: {"status":401,"code":31001,"message":"require login [guest]","req_id":"99mi46-2bcdd5f5c54ec2","timestamp":1796315490}
+elapsed_ms: 61
+
+=== P7 task (bogus task_id) ===
+request: GET https://drive-pc.quark.cn/1/clouddrive/task?pr=ucpro&fr=pc&uc_param_str=task_id=0
+request_headers: {"user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36","accept":"*/*","accept-language":"zh-CN,zh;q=0.9","origin":"https://pan.quark.cn","referer":"https://pan.quark.cn/"}
+response_status: 401
+  hdr access-control-allow-credentials: true
+  hdr access-control-allow-origin: https://pan.quark.cn
+  hdr cache-control: no-cache, no-store, max-age=0, must-revalidate
+  hdr connection: keep-alive
+  hdr content-type: application/json;charset=UTF-8
+  hdr date: Thu, 03 Dec 2026 16:31:30 GMT
+  hdr eagleeye-traceid: 213e028f17963154902545896e0ef2
+  hdr expires: 0
+  hdr pragma: no-cache
+  hdr s-brt: 72
+  hdr s-rt: 72
+  hdr server: Tengine
+  hdr strict-transport-security: max-age=31536000 ; includeSubDomains, max-age=31536000
+  hdr transfer-encoding: chunked
+  hdr ups-target-key: ingress-controller-global-na610.uc-ude.vipserver
+  hdr vary: Origin
+  hdr x-application-context: clouddrive-api:dev,online,quark:9019
+  hdr x-content-type-options: nosniff
+  hdr x-frame-options: DENY
+  hdr x-protocol: HTTP/1.1
+  hdr x-req-id: 99nao8-2bcdd5f5e79f75
+  hdr x-xss-protection: 1; mode=block
+response_body: {"status":401,"code":31001,"message":"require login [guest]","req_id":"99nao8-2bcdd5f5e79f75","timestamp":1796315490}
+elapsed_ms: 136

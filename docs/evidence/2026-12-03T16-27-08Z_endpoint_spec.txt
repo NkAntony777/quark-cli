@@ -1,0 +1,335 @@
+# Quark Web API endpoint specification (extracted from real 4.6.9 front-end bundles)
+# capture_utc: 2026-12-03T16-27-08Z
+# bundles: 2026-12-03T16-27-08Z_share.js, 2026-12-03T16-27-08Z_index.js, 2026-12-03T16-27-08Z_vendor.js (sha256 in 2026-12-03T16-27-08Z_fetch_log.txt)
+# method: static reading of the minified bundle at the quoted byte offsets; snippets are verbatim.
+
+=== COMMON REQUEST LAYER (read this first) ===
+hosts: cloudDriveHost=https://drive-pc.quark.cn | memberCloudDriveHost=https://drive-member-h.quark.cn | shareCloudDriveHost=https://drive-h.quark.cn | albumCloudDriveHost=https://api-album.quark.cn
+common query: every URL whose host is one of the above gets "?pr=ucpro&fr=pc&uc_param_str=" appended by the axios layer.
+  - pr and fr come from config.cloudDriveConfig.paramInfo = {pr:"ucpro", fr:<module 252>, uc_param_str:""}
+  - module 252: fr = window.qkPrivate.QK_CONTAINER ? (windows? "win":"mac") : "pc"  -> on the web build fr=pc
+common headers: Content-Type: application/json on POST bodies; axios sets withCredentials=true (cookies are sent);
+  optional x-clouddrive-st: <st> (H5 shell only, value = Object(f.d)().st);
+  optional X-U-Drive-Secret-Auth: <secretAuthToken> (when the URL contains secretAuthToken=);
+  the bundle itself does NOT set origin/referer/user-agent (the browser does). Live probe shows the server answers
+  without them but echoes access-control-allow-origin: https://pan.quark.cn only when Origin: https://pan.quark.cn is sent.
+success test (verbatim): (!j||0!==j.code&&"OK"!==j.code&&"OK"!==j.Status)&&"blob"!==I&&"text"!==I  -> error
+  i.e. HTTP 200 + body.code === 0 (or code === "OK" / body.Status === "OK") = success;
+  otherwise the layer throws {code: body.code || httpStatus || "net_error", data:{...}, response: raw}.
+error body shape (live probe): {"status":401,"code":31001,"message":"require login [guest]","req_id":"...","timestamp":...}
+  plus "metadata" on share APIs (e.g. {"_t_group":"0:_s_vp:1","_g_group":"..."}).
+login state: cookie __kp on .quark.cn is the "logged in" marker (isLogin = !!cookie __kp); uid = cookie __uid or __kps;
+  __chkey cookie (maxAge 86400, domain=document.domain); logout clears __pus, __puus, __kp, __kps, __uid, __ktd.
+QR login: GET https://uop.quark.cn/cas/ajax/getTokenForQrcodeLogin -> body.data.members.token;
+  build https://su.quark.cn/4_eMHBJ?token=<token>&client_id=532&ssb=weblogin&uc_param_str=&uc_biz_str=S:custom|OPT:SAREA@0|OPT:IMMERSIVE@1|OPT:BACK_BTN_STYLE@0;
+  poll GET https://uop.quark.cn/cas/ajax/getServiceTicketByQrcodeToken?token=<token> -> body.status===2000000 then body.data.members.service_ticket.
+  No Authorization/Bearer header is used anywhere in the bundle - authentication is cookie based.
+
+================================================================================
+[1] POST /1/clouddrive/share/sharepage/token
+  HTTP method : POST
+  Host        : https://drive-h.quark.cn  (config.cloudDriveConfig.shareCloudDriveHost; prod= drive-h.quark.cn, pre= pre-share-drive.quark.cn)
+  Path        : /1/clouddrive/share/sharepage/token
+  Query       : pr=ucpro&fr=pc&uc_param_str=   (appended automatically to every clouddrive URL by the request layer)
+  Body        : JSON (Content-Type: application/json): pwd_id (string, the /s/<pwd_id> token from the share URL), passcode (string; taken from localStorage cache when the cached entry is <864e5 ms old, else the user-typed code), support_visit_limit_private_share (bool, always true)
+  Headers     : Content-Type: application/json; optional x-clouddrive-st: <st> (H5 mode only); ignoreLogout=true so a 401 does not trigger the logout flow
+  Response    : raw envelope {status, code, message, data, metadata?}; stoken is at data.stoken; also data.url_type, data.author{avatar_url,nick_name}, data.ch_key
+  Evidence    :
+    --- share.js @ byte offset 471160 ---
+    window 470640..471680 bytes of share.js (path literal at byte offset 471160)
+    ----- verbatim begin -----
+    (t){var n=t.cache,r=t.pid,i=t.passcode,o=JSON.parse(localStorage.getItem(D)||"[]");n?o.find((function(e){return e.key===r})).ts=Date.now():(o.length>=10&&o.shift(),o.push({key:r,code:i,ts:Date.now()})),localStorage.setItem(D,JSON.stringify(o))},L,P;function x(e){var t=arguments.length>1&&void 0!==arguments[1]?arguments[1]:"",n;return Object(r.b)(this,void 0,void 0,m().m((function r(){var i,c,u,f,v,b,h,g;return m().w((function(r){for(;;)switch(r.n){case 0:return i="".concat(o.a.cloudDriveConfig.shareCloudDriveHost,"/1/clouddrive/share/sharepage/token"),c=JSON.parse(localStorage.getItem(D)||"[]"),u=c.find((function(t){return t.key===e})),f=!!u&&Date.now()-u.ts<=864e5,v={pwd_id:e,passcode:f?u.code:t,support_visit_limit_private_share:!0},r.p=1,r.n=2,Object(a.b)(Object.assign(Object.assign({url:i,method:"POST",headers:{"Content-Type":"application/json"}},_),{isH5:!Object(l.i)(),data:v,ignoreLogout:!0}));case 2:return b=r.v,h=b.data,d.b.baseParam({url_type:(null===(n=h.data)||void 0===n?void 0:n.url_type)||1}),!f&&t&&C({cache:u,pa
+    ----- verbatim end -----
+    --- share.js @ byte offset 362068 ---
+    window 361548..362588 bytes of share.js (path literal at byte offset 362068)
+    ----- verbatim begin -----
+    n){e.n=3;break}return e.n=2,t.share.refreshFetchToken();case 2:return e.a(2);case 3:t.share.update({fileInfo:r.fileInfo,isOwner:r.isOwner,stoken:r.stoken,pwd_id:r.pwd_id});case 4:return e.a(2)}}),e)})))},refreshFetchToken:function e(){return Object(r.b)(this,void 0,void 0,T().m((function e(){var n,r,i,a,c,u,s;return T().w((function(e){for(;;)switch(e.n){case 0:return n=(window.location.pathname||"").split("/"),r=n.slice(-1)[0]||"",e.p=1,e.n=2,Object(o.o)(r);case 2:return i=e.v,a=i.stoken,e.n=3,Object(o.l)({pwdid:r,stoken:a});case 3:return c=e.v,u=c.is_owner,e.n=4,t.share.update({isOwner:1===u,stoken:a,pwd_id:r});case 4:e.n=6;break;case 5:e.p=5,s=e.v,console.error("refreshFetchToken error: ",JSON.stringify(s));case 6:return e.a(2)}}),e,null,[[1,5]])})))},openCreateShare:function e(t){return Object(c.a)(t)},openShareResult:function e(t){return Object(c.b)(t)},openShareList:function e(t){return Object(r.b)(this,void 0,void 0,T().m((function e(){var n,r,o,a;return T().w((function(e){for(;;)switch(e.n){case 0:n=t.share_url,r=t.pa
+    ----- verbatim end -----
+
+================================================================================
+[2] GET /1/clouddrive/share/sharepage/detail
+  HTTP method : GET
+  Host        : https://drive-h.quark.cn (shareCloudDriveHost)
+  Path        : /1/clouddrive/share/sharepage/detail
+  Query       : ver=2, pwd_id, stoken, pdir_fid (default "0"), force=0, _page (default 1), _size (default 50), _fetch_banner (1 when pdir_fid=="0" else 0), _fetch_share (same rule), fetch_relate_conversation (same rule), _fetch_total=1, _sort (array joined with ","), update_read_pos (1|undefined), fetch_current_share_read_pos (1|undefined), fetch_share_full_path (1|undefined) + common pr/fr/uc_param_str
+  Body        : - (GET, no body)
+  Headers     : x-clouddrive-st when H5; isH5 flag when running inside the H5 shell
+  Response    : the wrapper merges body.data with body.metadata => {list:[file], full_path:[{fid,file_name}], metadata:{_page,_size,_total}}; raw envelope {status,code,message,data,metadata}
+  Evidence    :
+    --- share.js @ byte offset 472257 ---
+    window 471737..472777 bytes of share.js (path literal at byte offset 472257)
+    ----- verbatim begin -----
+    ata.author.avatar_url?h.data.author.avatar_url=h.data.author.avatar_url.replace("http://","//"):h.data.author.avatar_url=s.default.assets.dft.avatar,h.data.author.nick_name||(h.data.author.nick_name="\u4f60\u7684\u597d\u53cb")),h.data&&!h.data.ch_key&&(h.data.ch_key=""),r.a(2,h.data);case 3:throw r.p=3,(g=r.v).code===E.VISIT_LIMIT&&!f&&t&&C({cache:u,passcode:t,pid:e}),new p.a(g.code,g.message,g.data);case 4:return r.a(2)}}),r,null,[[1,3]])})))}function R(e){var t="".concat(o.a.cloudDriveConfig.shareCloudDriveHost,"/1/clouddrive/share/sharepage/detail"),n=e.pwdid,r=e.stoken,i=e.dirid,c=void 0===i?"0":i,u=e.page,s=void 0===u?1:u,f=e.size,d=void 0===f?50:f,p=e.sort,v=void 0===p?[]:p,b=e.read,h=e.needFullPath,m=void 0!==h&&h;return Object(a.b)(Object.assign({method:"GET",url:t,params:{ver:2,pwd_id:n,stoken:r,pdir_fid:c,force:0,_page:s,_size:d,_fetch_banner:"0"===c?1:0,_fetch_share:"0"===c?1:0,fetch_relate_conversation:"0"===c?1:0,_fetch_total:1,_sort:v.join(","),update_read_pos:b?1:void 0,fetch_current_share_read_pos:b?1:void 0,
+    ----- verbatim end -----
+    --- index.js @ byte offset 269993 ---
+    window 269473..270513 bytes of index.js (path literal at byte offset 269993)
+    ----- verbatim begin -----
+    ;case 2:x=e.v,e.n=5;break;case 3:return e.n=4,Object(p.l)(f);case 4:x=e.v;case 5:if(g=x,console.debug("loadShareFiles",g),v=g.list,b=g.metadata,w=m.b.getState(),M=w.file[c]||{},_=M.list||[],I=u.mergeResult?[].concat(k(_),k(v)):k(v),E=b._page<Math.ceil(b._total/50),T=v.map((function(e){return e.fid})),A=w.share.checkAllStatus?[].concat(k(M.selectedRowKeys),k(T)):M.selectedRowKeys,t.file.changeListFile({listType:c,list:I,dirid:!s||"0"===s,total:b._total,selectedRowKeys:u.mergeResult?A:T,hasMore:E}),u.needFullPath&&g.full_path&&(O=g.full_path.map((function(e){return{fid:e.fid,name:e.file_name}})),t.share.updateFullPath({list:O})),s&&"0"!==s){e.n=6;break}return S=w.file[h.a.SHARE].sort||["file_type:asc","file_name:asc"],j=-1===S[1].indexOf("name")?"time":"name",N=-1===S[1].indexOf("asc")?"desc":"asc",D=Object(y.a)(j,N,I),C=Object.assign(Object.assign({},g),{list:D}),e.a(2,C);case 6:return e.a(2,g);case 7:return e.p=7,P=e.v,l&&o.a.error("\u7f51\u7edc\u5f02\u5e38\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5"),e.a(2,null)}}),e,null,[[1,7]])
+    ----- verbatim end -----
+
+================================================================================
+[3] POST /1/clouddrive/share/sharepage/save
+  HTTP method : POST
+  Host        : https://drive-h.quark.cn (shareCloudDriveHost)
+  Path        : /1/clouddrive/share/sharepage/save
+  Query       : pr/fr/uc_param_str only
+  Body        : JSON: pwd_id, pdir_fid (current share dir fid, "0" at root), to_pdir_fid (target folder fid, "" if unset), scene ("link" default | "search" | "album_share"), fid_list[], fid_token_list[], pdir_save_all (bool), exclude_fids[], exclude_fid_token_list[], save_all (bool, album scene)
+  Headers     : Content-Type: application/json; H5 variant additionally sends x-clouddrive-st: <st> and isH5:true
+  Response    : task id at data.task_id; poll interval at metadata.tq_gap; body is otherwise the task envelope {status,code,message,data,metadata}
+  Evidence    :
+    --- share.js @ byte offset 472992 ---
+    window 472472..473512 bytes of share.js (path literal at byte offset 472992)
+    ----- verbatim begin -----
+    rn Object(a.b)(Object.assign({method:"GET",url:t,params:{ver:2,pwd_id:n,stoken:r,pdir_fid:c,force:0,_page:s,_size:d,_fetch_banner:"0"===c?1:0,_fetch_share:"0"===c?1:0,fetch_relate_conversation:"0"===c?1:0,_fetch_total:1,_sort:v.join(","),update_read_pos:b?1:void 0,fetch_current_share_read_pos:b?1:void 0,fetch_share_full_path:m?1:void 0},isH5:!Object(l.i)()},_)).then((function(e){var t=e.data;return Object.assign(Object.assign({},t.data),{metadata:t.metadata})}))}function z(e,t){return Object(a.b)({url:"".concat(I,"/1/clouddrive/share/sharepage/save"),method:"POST",headers:{"Content-Type":"application/json"},data:Object.assign(Object.assign({},e),{scene:e.scene||"link"})}).then((function(e){return e.data}))}function U(e){return Object(a.b)({url:"".concat(I,"/1/clouddrive/share/sharepage/params/stash"),method:"POST",headers:{"Content-Type":"application/json"},data:{save_as:e}}).then((function(e){var t,n;return(null===(n=null===(t=null==e?void 0:e.data)||void 0===t?void 0:t.data)||void 0===n?void 0:n.stash_id)||""}))}function F
+    ----- verbatim end -----
+    --- share.js @ byte offset 473555 ---
+    window 473035..474075 bytes of share.js (path literal at byte offset 473555)
+    ----- verbatim begin -----
+    :"POST",headers:{"Content-Type":"application/json"},data:Object.assign(Object.assign({},e),{scene:e.scene||"link"})}).then((function(e){return e.data}))}function U(e){return Object(a.b)({url:"".concat(I,"/1/clouddrive/share/sharepage/params/stash"),method:"POST",headers:{"Content-Type":"application/json"},data:{save_as:e}}).then((function(e){var t,n;return(null===(n=null===(t=null==e?void 0:e.data)||void 0===t?void 0:t.data)||void 0===n?void 0:n.stash_id)||""}))}function F(e,t){return Object(a.b)({url:"".concat(I,"/1/clouddrive/share/sharepage/save"),method:"POST",headers:{"Content-Type":"application/json","x-clouddrive-st":t},data:e,isH5:!0}).then((function(e){return e.data}))}function G(e,t){return Object(r.b)(this,void 0,void 0,m().m((function n(){var r,i,a;return m().w((function(n){for(;;)switch(n.n){case 0:return n.n=1,z(e);case 1:return r=n.v,n.n=2,Object(u.t)("".concat(o.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/task"),{taskId:r.data.task_id,interval:r.metadata.tq_gap},t);case 2:if((i=n.v).data.status!==u.a.fin
+    ----- verbatim end -----
+    --- share.js @ byte offset 223595 ---
+    window 223075..224115 bytes of share.js (path literal at byte offset 223595)
+    ----- verbatim begin -----
+    rn c().w((function(e){for(;;)switch(e.n){case 0:return e.p=0,t=i.b.getState(),n=t.share,r=t.file,u=null==r?void 0:r.listType,s=u&&(null==r?void 0:r[u])||{},l=s.selectedRowKeys,f=void 0===l?[]:l,d=s.list,p=void 0===d?[]:d,b=(v=n||{}).pwd_id,h=void 0===b?"":b,m=v.dirInfo,g=v.savePathInfo,y=v.isSearch,w=v.isAlbum,O=v.checkAllStatus,j=f,I=p.filter((function(e){return f.includes(e.fid)})).map((function(e){return e.share_fid_token})),A=Object(a.a)({isSearch:y,isAlbum:w,selectedRowKeys:f,list:p,checkAllStatus:O,dirInfo:m,fid_list:j,fid_token_list:I}),_=Object.assign({pwd_id:h,pdir_fid:(null==m?void 0:m.dirFid)||"0",to_pdir_fid:(null==g?void 0:g.folderFid)||"",scene:A.scene||"link"},A),e.n=1,Object(o.C)(_);case 1:if(E=e.v){e.n=2;break}E="";case 2:return e.a(2,E);case 3:return e.p=3,T=e.v,e.a(2,"")}}),e,null,[[0,3]])})))}},168:function(e,t,n){e.exports={"opening-message":"ClientOpeningToast--opening-message--35jhvu4",pill:"ClientOpeningToast--pill--G0RrDAM",spinner:"ClientOpeningToast--spinner--36mYdFJ","client-opening-spin":"ClientO
+    ----- verbatim end -----
+    --- share.js @ byte offset 309835 ---
+    window 309315..310355 bytes of share.js (path literal at byte offset 309835)
+    ----- verbatim begin -----
+    !0}});!(c<2)||o-u.preShowUpdateTipsTime<=36e5||u.count>=2||o-u.preShowTime<=864e5||(c+=1,T(e.fid,{count:u.count?u.count+1:1,preShowTime:o}),t.tips.updateFileTips({name:e.fid,data:{showDefultTips:!0,text:(null===(n=r.find((function(t){return t.fileName===e.file_name})))||void 0===n?void 0:n.text)||""}}))}));case 3:return e.a(2)}}),e)})))}}}}},232:function(e,t,n){"use strict";function r(e){var t=e.isSearch,n=e.isAlbum,r=e.selectedRowKeys,i=void 0===r?[]:r,o=e.list,a=void 0===o?[]:o,c=e.checkAllStatus,u=e.dirInfo,s=e.fid_list,l=e.fid_token_list,f=e.isPreview,d=e.isSingleSave,p=a.length===i.length,v=function e(){return a.filter((function(e){return!i.includes(e.fid)}))};if(f||d)return{fid_list:s,fid_token_list:l};if(t)return{pdir_save_all:!1,pdir_fid:u.dirFid,fid_list:s,fid_token_list:l,scene:"search"};if(n){var b={scene:"album_share"};if(c&&p)return Object.assign(Object.assign({},b),{save_all:!0});if(c&&!p){var h=v();return Object.assign(Object.assign({},b),{save_all:!0,exclude_fids:h.map((function(e){return e.fid})),exclude_fid
+    ----- verbatim end -----
+
+================================================================================
+[4] GET /1/clouddrive/task  (+ POST /1/clouddrive/task/status, GET /1/clouddrive/task/list, GET /1/clouddrive/task/current/single)
+  HTTP method : GET  /1/clouddrive/task?task_id=<id>   |   POST /1/clouddrive/task/status   |   GET /1/clouddrive/task/list   |   GET /1/clouddrive/task/current/single
+  Host        : https://drive-pc.quark.cn (cloudDriveHost)
+  Path        : undefined
+  Query       : task: task_id (and optional retry_index). task/status: body only. task/list: size(5), pos(1), mode("CREATE_DESC"), task_status(optional). task/current/single: _size, task_type (csv, default ["6"=cloudSave]), status (csv), _start_time, exclude_types(csv), include_types(csv), filter_date
+  Body        : task/status: JSON {task_ids:[...], op_type: 1} (op_type default 1 when omitted)
+  Headers     : Content-Type: application/json on the POST variants
+  Response    : data.status (task state enum: 0 todo, 1 running, 2 finish, 3 fail, 4 pause), data.task_id, data.progress; metadata.tq_gap = recommended poll interval (ms)
+  Evidence    :
+    --- share.js @ byte offset 806085 ---
+    window 805565..806605 bytes of share.js (path literal at byte offset 806085)
+    ----- verbatim begin -----
+    (){var n;return I().w((function(t){for(;;)switch(t.n){case 0:return t.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/task/status"),method:"POST",headers:{"Content-Type":"application/json"},data:{task_ids:e.taskIds,op_type:e.opType}});case 1:return n=t.v,t.a(2,n.data)}}),t)})))}function P(e){return Object(r.b)(this,void 0,void 0,I().m((function t(){var n;return I().w((function(t){for(;;)switch(t.n){case 0:return t.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/task"),method:"GET",retry:2,interval:500,params:{task_id:e}});case 1:return n=t.v,_("\u8bf7\u6c42 task \u6210\u529f"),t.a(2,n.data)}}),t)})))}function x(e){var t=e.url,n=e.fid,o=e.token;return Object(r.b)(this,void 0,void 0,I().m((function e(){var r;return I().w((function(e){for(;;)switch(e.n){case 0:return e.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/offline/download/parse"),method:"POST",headers:{"Content-Type":"application/json","X-U-Content-Encoding":"wg"},re
+    ----- verbatim end -----
+    --- share.js @ byte offset 805703 ---
+    window 805183..806223 bytes of share.js (path literal at byte offset 805703)
+    ----- verbatim begin -----
+    c[e])})).join("&"),s=-1!==e.indexOf("?");return e=e+(s?"&":"?")+u}function C(e){var t=!1,n=a.a.cloudDriveConfig.paramInfo,i=n.ucid,o=Object(r.f)(n,["ucid"]),c=Object.assign({},o);var u=Object.keys(c).map((function(e){return"".concat(e,"=").concat(c[e])})).join("&"),s=-1!==e.indexOf("?");return e=e+(s?"&":"?")+u}function L(e){return Object(r.b)(this,void 0,void 0,I().m((function t(){var n;return I().w((function(t){for(;;)switch(t.n){case 0:return t.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/task/status"),method:"POST",headers:{"Content-Type":"application/json"},data:{task_ids:e.taskIds,op_type:e.opType}});case 1:return n=t.v,t.a(2,n.data)}}),t)})))}function P(e){return Object(r.b)(this,void 0,void 0,I().m((function t(){var n;return I().w((function(t){for(;;)switch(t.n){case 0:return t.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/task"),method:"GET",retry:2,interval:500,params:{task_id:e}});case 1:return n=t.v,_("\u8bf7\u6c42 task \u6210\u529f"),t.a(2,
+    ----- verbatim end -----
+    --- share.js @ byte offset 473961 ---
+    window 473441..474481 bytes of share.js (path literal at byte offset 473961)
+    ----- verbatim begin -----
+    d 0===t?void 0:t.data)||void 0===n?void 0:n.stash_id)||""}))}function F(e,t){return Object(a.b)({url:"".concat(I,"/1/clouddrive/share/sharepage/save"),method:"POST",headers:{"Content-Type":"application/json","x-clouddrive-st":t},data:e,isH5:!0}).then((function(e){return e.data}))}function G(e,t){return Object(r.b)(this,void 0,void 0,m().m((function n(){var r,i,a;return m().w((function(n){for(;;)switch(n.n){case 0:return n.n=1,z(e);case 1:return r=n.v,n.n=2,Object(u.t)("".concat(o.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/task"),{taskId:r.data.task_id,interval:r.metadata.tq_gap},t);case 2:if((i=n.v).data.status!==u.a.finish){n.n=3;break}return a=te(r),n.a(2,Object.assign({},i.data,a));case 3:throw{code:"tasknotfinish_save_to_my"};case 4:return n.a(2)}}),n)})))}function B(e,t){return Object(r.b)(this,void 0,void 0,m().m((function n(){var r,i,a;return m().w((function(n){for(;;)switch(n.n){case 0:return n.n=1,F(e,t);case 1:return r=n.v,n.n=2,Object(u.Y)("".concat(o.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/task"),{
+    ----- verbatim end -----
+    --- share.js @ byte offset 820259 ---
+    window 819739..820779 bytes of share.js (path literal at byte offset 820259)
+    ----- verbatim begin -----
+    c=void 0===a?1e3:a,u=0;case 1:return r.n=2,new Promise((function(e){setTimeout((function(){e()}),c)}));case 2:return r.n=3,Object(i.b)({url:e,method:"GET",params:{task_id:o,retry_index:u}});case 3:if(s=r.v,u++,(l=s.data.data.progress)&&(null==n||n(l)),s.data.data.status!==T.finish&&s.data.data.status!==T.fail){r.n=4;break}return r.a(3,5);case 4:r.n=1;break;case 5:return r.a(2,s.data)}}),r)})))}!function(e){e[e.SYNC=1]="SYNC",e[e.ASYNC=2]="ASYNC"}(E||(E={})),function(e){e[e.todo=0]="todo",e[e.running=1]="running",e[e.finish=2]="finish",e[e.fail=3]="fail",e[e.pause=4]="pause"}(T||(T={})),function(e){e[e.public=1]="public",e[e.private=2]="private"}(M||(M={})),function(e){e[e.forever=1]="forever",e[e.oneDay=2]="oneDay",e[e.sevenDay=3]="sevenDay",e[e.thirtyDay=4]="thirtyDay"}(S||(S={})),function(e){e[e.dir=0]="dir",e[e.file=1]="file"}(k||(k={})),function(e){e.normal="NORMAL",e.vip="VIP",e.mvip="MINI_VIP",e.svip="SUPER_VIP",e.expvip="EXP_VIP",e.expsvip="EXP_SVIP",e.zvip="Z_VIP"}(N||(N={}));var ue=!1,se,le;function fe(e){var t,n,o,
+    ----- verbatim end -----
+
+================================================================================
+[5] GET /1/clouddrive/file/sort
+  HTTP method : GET
+  Host        : https://drive-pc.quark.cn (cloudDriveHost)
+  Path        : /1/clouddrive/file/sort
+  Query       : pdir_fid (parent fid, 0 for root), _page (default 1), _size (default 100), _fetch_total (default 0), _fetch_sub_dirs (default 0), _sort (csv of "field:order", e.g. file_type:asc,file_name:asc or updated_at:desc), fetch_all_file=1, fetch_risk_file_name=1 + common pr/fr/uc_param_str
+  Body        : - (GET)
+  Headers     : - (no extra headers)
+  Response    : data.list = array of file objects (fid, file_name, dir, size, format_type, updated_at, share_fid_token ...); metadata._page, metadata._size, metadata._total = total count
+  Evidence    :
+    --- share.js @ byte offset 812887 ---
+    window 812367..813407 bytes of share.js (path literal at byte offset 812887)
+    ----- verbatim begin -----
+    on"},timeout:2e4,retry:10,interval:500,data:{task_id:e,auth_info:t,auth_meta:n}});case 1:return s=r.v,r.a(2,s.data)}}),r)})))}function Z(e){return Object(r.b)(this,void 0,void 0,I().m((function t(){var n,r,o,c,u,s,l,f,d,p,v,b;return I().w((function(t){for(;;)switch(t.n){case 0:return n=e.parentDirFid,r=e.page,o=void 0===r?1:r,c=e.needSubDirs,u=void 0===c?0:c,s=e.size,l=void 0===s?100:s,f=e.needTotalNum,d=void 0===f?0:f,p=e.sort,v=void 0===p?[]:p,t.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/file/sort"),method:"GET",params:{pdir_fid:n||0,_page:o,_size:l,_fetch_total:d,_fetch_sub_dirs:u,_sort:v.join(","),fetch_all_file:1,fetch_risk_file_name:1}});case 1:return b=t.v,t.a(2,b.data)}}),t)})))}function W(e){return Object(r.b)(this,void 0,void 0,I().m((function t(){var n,r,o,c,u,s,l,f,d,p;return I().w((function(t){for(;;)switch(t.n){case 0:return n=e.pdir_fid,r=e.page,o=void 0===r?1:r,c=e.size,u=void 0===c?100:c,s=e.needTotalNum,l=void 0===s?0:s,f=e.file_ext,d=void 0===f?[]:f,t.n=1,Object(i.b)(
+    ----- verbatim end -----
+    --- share.js @ byte offset 733505 ---
+    window 732985..734025 bytes of share.js (path literal at byte offset 733505)
+    ----- verbatim begin -----
+    d 0:a.length)>0&&(d=i.data.path_files[0],t.file.update({backupFolderId:d.fid}))})):Promise.resolve(),e.n=2,Promise.all([this.sortableList(p).catch((function(){return Object(a.b)(n,void 0,void 0,G().m((function e(){return G().w((function(e){for(;;)switch(e.n){case 0:return e.n=1,this.sortableList(p);case 1:return e.a(2,e.v)}}),e,this)})))})),v]);case 2:if(b=e.v,h=P(b,1),g=h[0]){e.n=3;break}return e.a(2);case 3:y=g.data.list,d&&(y=y.filter((function(e){return e.fid!==d.fid}))),w=g.metadata._page<Math.ceil(g.metadata._total/l),O=1===i.page?y:[].concat(N(s),N(y)),f&&(d&&O.unshift(Object.assign(Object.assign({},d),{folderType:m.i.BACKUP})),O.unshift({dir:!0,fid:m.m,file:!1,file_name:m.n,file_type:0,name_space:2,pdir_fid:"0",folderType:m.i.PRIVACY_SPACE})),t.file.changeListFile({listType:c,list:O,hasMore:w,total:g.metadata._total}),t.tips.updateTips(g.data.list);case 4:return e.a(2)}}),e,this)})))},loadRecentSubFolder:function e(n,r){var i=n.params,o=n.fid,c=n.mergeResult,u=void 0!==c&&c,s=n.listType;return Object(a.b)(this,void 0
+    ----- verbatim end -----
+    --- share.js @ byte offset 725816 ---
+    window 725296..726336 bytes of share.js (path literal at byte offset 725816)
+    ----- verbatim begin -----
+    v.a.ALL,all:X({sort:["file_type:asc",Q[v.a.ALL]||"updated_at:desc"]}),img:X({sort:["file_type:asc",Q[v.a.IMG]||"updated_at:desc"]}),video:X({sort:["file_type:asc",Q[v.a.VIDEO]||"updated_at:desc"]}),doc:X({sort:["file_type:asc",Q[v.a.DOC]||"updated_at:desc"]}),music:X({sort:["file_type:asc",Q[v.a.MUSIC]||"updated_at:desc"]}),myshare:X({sort:[Q[v.a.MYSHARE]||"created_at:desc"],selectedTag:K.ALL}),transfer_resource:X({sort:["updated_at:desc"]}),save_update:X({sort:["updated_at:desc"]}),share:X({sort:["file_type:asc","file_name:asc"]}),share_search:X({sort:["file_type:asc","file_name:asc"]}),search:X({sort:["file_type:desc",Q[v.a.SEARCH]||"updated_at:desc"]}),bt:X({sort:["file_type:asc",Q[v.a.BT]||"updated_at:desc"]}),recent:X({sort:["file_type:asc","updated_at:desc"],loadingType:"first",firstFetched:!1}),recent_sublist:X({sort:["file_type:asc",Q[v.a.ALL]||"updated_at:desc"]}),refreshing:!1,recent_dirs:{loading:!1,list:[],selectedRowKeys:[],editingRowKey:""},saveas_info:{saveasList:[],updateList:[],loading:!1},myResourcesTabsAct
+    ----- verbatim end -----
+
+================================================================================
+[6] GET /1/clouddrive/file/search
+  HTTP method : GET
+  Host        : https://drive-pc.quark.cn (cloudDriveHost)
+  Path        : /1/clouddrive/file/search
+  Query       : q (search keyword), _page (default 1), _size (default 100), _fetch_total (default 1), _sort (csv "field:order"), _is_hl (default 1) + common pr/fr/uc_param_str
+  Body        : - (GET)
+  Headers     : -
+  Response    : same shape as file/sort: data.list[] + metadata.{_page,_size,_total}
+  Evidence    :
+    --- share.js @ byte offset 814026 ---
+    window 813506..814546 bytes of share.js (path literal at byte offset 814026)
+    ----- verbatim begin -----
+    ",params:{pdir_fid:n||0,_page:o,_size:u,_fetch_total:l,file_ext:d.join(",")},headers:Ie()});case 1:return p=t.v,t.a(2,p.data)}}),t)})))}function Q(e){return Object(r.b)(this,void 0,void 0,I().m((function t(){var n,r,o,c,u,s,l,f,d,p,v,b;return I().w((function(t){for(;;)switch(t.n){case 0:return n=e.searchKey,r=e.page,o=void 0===r?1:r,c=e.size,u=void 0===c?100:c,s=e.needTotalNum,l=void 0===s?1:s,f=e.sort,d=void 0===f?[]:f,p=e.isHL,v=void 0===p?1:p,t.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/file/search"),method:"GET",params:{q:n,_page:o,_size:u,_fetch_total:l,_sort:d.join(","),_is_hl:v}});case 1:return b=t.v,t.a(2,b.data)}}),t)})))}function K(e){return Object(r.b)(this,void 0,void 0,I().m((function t(){var n,r,o,c,u,s,l,f,d,p,v,b,h,m,g,y,w,O;return I().w((function(t){for(;;)switch(t.n){case 0:return n=e.category,r=void 0===n?"":n,o=e.page,c=void 0===o?1:o,u=e.size,s=void 0===u?100:u,l=e.needTotalNum,f=void 0===l?0:l,d=e.sort,p=void 0===d?[]:d,v=e.labels,b=e.source,h=e.file_ext,m=e.file_t
+    ----- verbatim end -----
+    --- index.js @ byte offset 271793 ---
+    window 271273..272313 bytes of index.js (path literal at byte offset 271793)
+    ----- verbatim begin -----
+    stType:h.a.SHARE_SEARCH,loading:!1}),e.a(2,[g,null])}}),e,null,[[0,2]])})))},loadSearchFiles:function e(n){var r=n.params,i=n.listType,o;return Object(a.b)(this,void 0,void 0,F().m((function e(){var n,a,s,l,u,f,p,h,g,v,b,y,w,M,_;return F().w((function(e){for(;;)switch(e.n){case 0:return n={key_word:"",method:"search_enter"},a=location,-1!==(s=a.hash).indexOf("?")&&(l=c.a.parse(s.substring(s.indexOf("?")),{ignoreQueryPrefix:!0}),n.key_word=l.key,n.method=l.from,T.b.event("clouddrivesearch_start",n),r=Object.assign({searchKey:l.key},r)),e.p=1,u=(new Date).getTime(),e.n=2,Object(d.jb)(r);case 2:return f=e.v,p=m.b.getState(),h=null==f?void 0:f.data,g=h.list,v=void 0===g?[]:g,b=f.metadata,y=(null===(o=p.file[i])||void 0===o?void 0:o.list)||[],w=r.mergeResult?[].concat(k(y),k(v)):v,M=b._page<Math.ceil(b._total/50),t.file.changeListFile({listType:i,list:w,total:f.metadata._total,hasMore:M}),T.b.event("clouddrivesearch_result",Object.assign(Object.assign({},n),{result:v.length>0?"succeeded":"blank",duration:(new Date).getTime()-u}))
+    ----- verbatim end -----
+
+================================================================================
+[7] POST /1/clouddrive/file/download   (NOT GET, and there is no file_id parameter)
+  HTTP method : POST
+  Host        : https://drive-pc.quark.cn (cloudDriveHost)
+  Path        : /1/clouddrive/file/download
+  Query       : pr/fr/uc_param_str only
+  Body        : JSON: {fids: [<fid>, ...]} plus optional pwd_id + stoken (share context) and fids_token (array of share fid tokens). NOTE: the bundle sends fid ARRAYS; a single file is fids:[fid].
+  Headers     : - (axios default content-type application/json for object body)
+  Response    : data[] items: {download_url (direct link), file_name, size, fid, format_type, file_source}. For folder batches the frontend first calls POST /1/clouddrive/download/list {include_fids, pwd_id, stoken, include_fids_token} -> data.task_id, then polls the task, then GET /1/clouddrive/download/list/export?task_id=.. (text/plain, "fid:url1,url2;..." pairs).
+  Evidence    :
+    --- share.js @ byte offset 829020 ---
+    window 828500..829540 bytes of share.js (path literal at byte offset 829020)
+    ----- verbatim begin -----
+    ssign({},e.shareInfo),{fidTokenList:u}));case 14:return y=t.v,w=y.fileInfos,O=y.metadata,o&&w.forEach((function(e){e.relativePath=Me(e.fid,f)})),t.a(2,{fileInfos:w,metadata:O})}}),t,null,[[5,10],[1,4]])})))}function De(e,t){return Object(r.b)(this,void 0,void 0,I().m((function n(){var r,o,c;return I().w((function(n){for(;;)switch(n.n){case 0:return r={fids:e},t&&(t.pwd_id&&t.stoken&&(r.pwd_id=t.pwd_id,r.stoken=t.stoken),t.fidTokenList&&(r.fids_token=t.fidTokenList)),o="".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/file/download"),n.n=1,Object(i.b)({method:"POST",retry:4,timeout:6e3,url:o,data:r});case 1:return c=n.v,n.a(2,c.data)}}),n)})))}function Ce(e,t){return Object(r.b)(this,void 0,void 0,I().m((function n(){var r,o,c;return I().w((function(n){for(;;)switch(n.n){case 0:return r={fids:e},t&&(t.pwd_id&&t.stoken&&(r.pwd_id=t.pwd_id,r.stoken=t.stoken),t.fidTokenList&&(r.fids_token=t.fidTokenList)),o="".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/file/share/download"),n.n=1,Object(i.b)({method:"PO
+    ----- verbatim end -----
+    --- share.js @ byte offset 831736 ---
+    window 831216..832256 bytes of share.js (path literal at byte offset 831736)
+    ----- verbatim begin -----
+    onsole.error(e)}}function ze(e){var t=document.createElement("iframe");t.src=e,t.style.display="none",document.body.appendChild(t)}function Ue(e){return Object(r.b)(this,void 0,void 0,I().m((function t(){return I().w((function(t){for(;;)switch(t.n){case 0:return d.b.event("download_evt",{size:(e.size||0)/1024/1024,suffix:Object(f.v)(e.file_name),file_type:Object(f.l)(e.format_type,e.file_type,e),file_ext:Object(f.v)(e.file_name),file_source:e.file_source,file_id:e.fid}),t.a(2,new Promise((function(t){e.size>0?ze(e.download_url):Re(e.file_name),setTimeout((function(){t()}),500)})))}}),t)})))}function Fe(){return Object(r.b)(this,void 0,void 0,I().m((function e(){var t;return I().w((function(e){for(;;)switch(e.n){case 0:return e.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.memberCloudDriveHost,"/1/clouddrive/products/sold/scene"),method:"GET",params:{source:0,support_env:2,scene:Object(p.e)(),coupon_entry:Object(p.e)()}});case 1:return t=e.v,e.a(2,t.data)}}),e)})))}function Ge(){return Object(r.b)(this,void 0,void 0,I()
+    ----- verbatim end -----
+    --- share.js @ byte offset 830505 ---
+    window 829985..831025 bytes of share.js (path literal at byte offset 830505)
+    ----- verbatim begin -----
+    Object(i.b)({method:"GET",url:p,params:{pdir_fid:n,q:r,cat:o,_sort:c,_size:u,cur_fid:s,cur_value:l,direction:f,format:d}});case 1:return v=t.v,t.a(2,v.data.data)}}),t)})))}function Pe(e,t){return Object(r.b)(this,void 0,void 0,I().m((function n(){var r,o;return I().w((function(n){for(;;)switch(n.n){case 0:return r={include_fids:e},t&&(t.pwd_id&&t.stoken&&(r.pwd_id=t.pwd_id,r.stoken=t.stoken),t.fidTokenList&&(r.include_fids_token=t.fidTokenList)),n.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/download/list"),method:"POST",headers:{"Content-Type":"application/json"},data:r});case 1:return o=n.v,n.a(2,o.data)}}),n)})))}function xe(e){return Object(r.b)(this,void 0,void 0,I().m((function t(){var n;return I().w((function(t){for(;;)switch(t.n){case 0:return t.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/download/list/export"),retry:2,method:"GET",responseType:"text",params:{task_id:e}});case 1:return n=t.v,t.a(2,n)}}),t)})))}function Re(e){try{var t=document
+    ----- verbatim end -----
+
+================================================================================
+[8] GET /1/clouddrive/file/info   (+ POST /1/clouddrive/file/info/path_list, POST /1/clouddrive/file/system_path)
+  HTTP method : GET /1/clouddrive/file/info | POST /1/clouddrive/file/info/path_list | POST /1/clouddrive/file/system_path
+  Host        : https://drive-pc.quark.cn (cloudDriveHost)
+  Path        : undefined
+  Query       : file/info: fid, _fetch_full_path (0|1), need_profile_tags=1
+  Body        : file/info/path_list: JSON body is passed through opaquely by the wrapper (data:<object>); no call site in the 4.6.9 web bundle constructs it -> field names UNRESOLVED. file/system_path: JSON {scene, upload_mode, init} - this is the UPLOAD path-initialisation API, not a lookup API.
+  Headers     : file/info & v2/info/list add X-U-Drive-Secret-Auth: <secretAuthToken> when the page URL carries secretAuthToken=
+  Response    : file/info: data = file object; with _fetch_full_path=1 it also carries full_path:[{fid,file_name}] (ancestor chain, root first). file/system_path: data = upload target path. path_list: data = array (field names unresolved).
+  Evidence    :
+    --- share.js @ byte offset 825231 ---
+    window 824711..825751 bytes of share.js (path literal at byte offset 825231)
+    ----- verbatim begin -----
+    a)}}),t)})))}function je(){var e;try{return(null===(e=decodeURIComponent(location.href).match(/secretAuthToken=([^&#]*)/))||void 0===e?void 0:e[1])||""}catch(e){return""}}function Ie(){var e=je();return e?{"X-U-Drive-Secret-Auth":e}:{}}function Ae(e){var t=arguments.length>1&&void 0!==arguments[1]?arguments[1]:0;return Object(r.b)(this,void 0,void 0,I().m((function n(){var r;return I().w((function(n){for(;;)switch(n.n){case 0:return n.n=1,Object(i.b)({method:"GET",url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/file/info"),params:{fid:e,_fetch_full_path:t,need_profile_tags:1},headers:Ie()});case 1:return r=n.v,n.a(2,r.data.data)}}),n)})))}function _e(e){return Object(r.b)(this,void 0,void 0,I().m((function t(){var n,r,o;return I().w((function(t){for(;;)switch(t.n){case 0:return n=e.fid,r="".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/doc/weboffice/access"),t.n=1,Object(i.b)({url:r,method:"POST",data:{fid:n}});case 1:return o=t.v,t.a(2,o.data.data)}}),t)})))}function Ee(e){return Object(r.b)(thi
+    ----- verbatim end -----
+    --- share.js @ byte offset 480052 ---
+    window 479532..480572 bytes of share.js (path literal at byte offset 480052)
+    ----- verbatim begin -----
+    (e){return Object(r.b)(this,void 0,void 0,m().m((function t(){var n;return m().w((function(t){for(;;)switch(t.n){case 0:return t.n=1,Object(a.b)({url:"".concat(o.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/share/sharepage/file/info"),method:"GET",params:e});case 1:return n=t.v,t.a(2,n.data.data)}}),t)})))}function oe(e){return Object(r.b)(this,void 0,void 0,m().m((function t(){var n;return m().w((function(t){for(;;)switch(t.n){case 0:return t.n=1,Object(a.b)({url:"".concat(o.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/file/info/path_list"),method:"POST",headers:{"Content-Type":"application/json"},data:e});case 1:return n=t.v,t.a(2,n.data.data)}}),t)})))}function ae(e){var t="".concat(o.a.cloudDriveConfig.albumCloudDriveHost,"/api/share/file/search?biz_scene=share-search"),n=e.pwdid,r=e.stoken,i=e.page,a=void 0===i?1:i,u=e.size,s=void 0===u?50:u,l=e.search_key;return Object(c.a)(Object.assign({method:"POST",url:t,data:{data:{pwd_id:n,stoken:r,search_type:"",page:a,size:s,filters:[{value:[l],key:"q",channel:"submit",
+    ----- verbatim end -----
+    --- share.js @ byte offset 136427 ---
+    window 135907..136947 bytes of share.js (path literal at byte offset 136427)
+    ----- verbatim begin -----
+    y{i({},"",{})}catch(e){i=0}(u=function e(t,n,r,o){if(n)i?i(t,n,{value:r,enumerable:!o,configurable:!o,writable:!o}):t[n]=r;else{var a=function e(n,r){u(t,n,(function(e){return this._invoke(n,r,e)}))};a("next",0),a("throw",1),a("return",2)}})(e,t,n,r)}function s(e){var t=e.scene,n=e.uploadMode,o=e.init,u=void 0===o||o;return Object(r.b)(this,void 0,void 0,c().m((function e(){var r,o;return c().w((function(e){for(;;)switch(e.n){case 0:return e.p=0,e.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/file/system_path"),method:"POST",retry:2,headers:{"Content-Type":"application/json"},data:{scene:t,upload_mode:n,init:u}});case 1:return r=e.v,e.a(2,[null,r.data]);case 2:return e.p=2,o=e.v,e.a(2,[o])}}),e,null,[[0,2]])})))}function l(){var e;return Object(r.b)(this,void 0,void 0,c().m((function t(){var n,r,o;return c().w((function(t){for(;;)switch(t.n){case 0:return t.p=0,t.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/share/sharepage/dir"),method:"GET",retry:2,hea
+    ----- verbatim end -----
+    --- index.js @ byte offset 802704 ---
+    window 802184..803224 bytes of index.js (path literal at byte offset 802704)
+    ----- verbatim begin -----
+    .fids.length})}),[e.scene,c,L,s]),Object(E.useEffect)((function(){s&&"list"===L&&d.length>0&&P.b.exposure("share_show_illegal_file",Object.assign({c:"illegal",d:"file",file_number:d.length},d&&Object(B.d)(d)))}),[s,d,L]);var V=function e(){var t;z("list");var n=i.current;null===(t=n.onClose||n.close)||void 0===t||t()},Q=function e(n){return Object(I.b)(t,void 0,void 0,F().m((function e(){var t,r,i,o,a,s;return F().w((function(e){for(;;)switch(e.n){case 0:return V(),e.p=1,e.n=2,Object(k.N)(n.fid,1);case 2:t=e.v,r=t.full_path,o=(i=void 0===r?[]:r).reduce((function(e,t){return"".concat(e,"/").concat(t.fid,"-").concat(Object(C.b)(t.file_name))}),""),a=n.pdir_fid&&n.pdir_name?"/".concat(n.pdir_fid,"-").concat(Object(C.b)(n.pdir_name)):"",window.location.hash="#/list/all".concat(o||a),e.n=4;break;case 3:e.p=3,s=e.v,h.a.error("\u67e5\u8be2\u6587\u4ef6\u4fe1\u606f\u5931\u8d25\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5");case 4:return e.a(2)}}),e,null,[[1,3]])})))},Z=function e(){return Object(I.b)(t,void 0,void 0,F().m((function e(){var t,
+    ----- verbatim end -----
+
+================================================================================
+[9] GET /1/clouddrive/config   (+ GET /1/clouddrive/member on drive-member-h.quark.cn)
+  HTTP method : GET
+  Host        : config: https://drive-pc.quark.cn (cloudDriveHost) | member: https://drive-member-h.quark.cn (memberCloudDriveHost)
+  Path        : /1/clouddrive/config  |  /1/clouddrive/member
+  Query       : config: pr=ucpro&fr=pc&uc_param_str= only. member: fetch_subscribe=true, _ch=home, fetch_identity=true (+ pr/fr/uc_param_str)
+  Body        : - (GET)
+  Headers     : member adds x-clouddrive-st + isH5 in the H5 shell
+  Response    : config: data = app configuration object. member: data = {member_type, is_real_name, total_capacity, use_capacity, identity:[...], nickname, avatarUri}. LOGIN STATE: an unauthenticated call returns HTTP 401 with body {"status":401,"code":31001,"message":"require login [guest]"} (code 31001 = NOT_LOGIN); the bundle treats 401 + code in [31001, 31004] as "logout".
+  Evidence    :
+    --- share.js @ byte offset 832408 ---
+    window 831888..832928 bytes of share.js (path literal at byte offset 832408)
+    ----- verbatim begin -----
+    r t;return I().w((function(e){for(;;)switch(e.n){case 0:return e.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.memberCloudDriveHost,"/1/clouddrive/products/sold/scene"),method:"GET",params:{source:0,support_env:2,scene:Object(p.e)(),coupon_entry:Object(p.e)()}});case 1:return t=e.v,e.a(2,t.data)}}),e)})))}function Ge(){return Object(r.b)(this,void 0,void 0,I().m((function e(){var t;return I().w((function(e){for(;;)switch(e.n){case 0:return e.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/config"),method:"GET"});case 1:return t=e.v,e.a(2,t.data)}}),e)})))}function Be(e){return Object(r.b)(this,void 0,void 0,I().m((function t(){return I().w((function(t){for(;;)switch(t.n){case 0:return t.a(2,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/behavior/event/report"),method:"POST",headers:{"Content-Type":"application/json"},data:e}))}}),t)})))}function He(e){return Object(r.b)(this,void 0,void 0,I().m((function t(){var n,r;return I().w((function(t){for(;;)switch
+    ----- verbatim end -----
+    --- share.js @ byte offset 820966 ---
+    window 820446..821486 bytes of share.js (path literal at byte offset 820966)
+    ----- verbatim begin -----
+    neDay=2]="oneDay",e[e.sevenDay=3]="sevenDay",e[e.thirtyDay=4]="thirtyDay"}(S||(S={})),function(e){e[e.dir=0]="dir",e[e.file=1]="file"}(k||(k={})),function(e){e.normal="NORMAL",e.vip="VIP",e.mvip="MINI_VIP",e.svip="SUPER_VIP",e.expvip="EXP_VIP",e.expsvip="EXP_SVIP",e.zvip="Z_VIP"}(N||(N={}));var ue=!1,se,le;function fe(e){var t,n,o,c;return Object(r.b)(this,void 0,void 0,I().m((function r(){var u,s;return I().w((function(r){for(;;)switch(r.n){case 0:return u={url:"".concat(a.a.cloudDriveConfig.memberCloudDriveHost,"/1/clouddrive/member"),method:"GET",params:{fetch_subscribe:!0,_ch:"home",fetch_identity:!0}},e&&(u.headers={"x-clouddrive-st":e},u.isH5=!0),r.n=1,Object(i.b)(u);case 1:return s=r.v,(null===(n=null===(t=null==s?void 0:s.data)||void 0===t?void 0:t.data)||void 0===n?void 0:n.identity)&&!ue&&(console.log("\u521d\u59cb\u5316\u516c\u53c2identity",JSON.stringify(null===(c=null===(o=null==s?void 0:s.data)||void 0===o?void 0:o.data)||void 0===c?void 0:c.identity)),d.b.baseParam({identity:JSON.stringify(s.data.data.identity
+    ----- verbatim end -----
+    --- share.js @ byte offset 771924 ---
+    window 771404..772444 bytes of share.js (path literal at byte offset 771924)
+    ----- verbatim begin -----
+    throw new TypeError("@@toPrimitive must return a primitive value.")}return("string"===t?String:Number)(e)}var k=d()("request"),N=o.a.create(),D=[31001,31004];function C(e){var t=e.params,n=e.data,r={params:null,body:null};t&&(r.params=t),n&&(r.body=n);try{return JSON.stringify(r)}catch(e){return"\u65e0\u6cd5\u63d0\u53d6request\u4fe1\u606f"}}function L(e){if(e&&e.data)try{return JSON.stringify(e||{})}catch(e){return"\u65e0\u6cd5\u63d0\u53d6response\u4fe1\u606f"}return"\u65e0\u6cd5\u63d0\u53d6response\u4fe1\u606f"}N.interceptors.request.use((function(e){if(Object(l.i)()){var t=Object(h.a)();return e.params=Object.assign(Object.assign({},e.params),t),e}var n={};return window.tGroup&&(n._t_group=window.tGroup),"post"==e.method?e.data=Object.assign(Object.assign({},e.data),n):"get"==e.method&&(e.params=Object.assign(Object.assign({},e.params),n)),e}));var P=[u.a.cloudDriveConfig.cloudDriveHost,u.a.cloudDriveConfig.memberCloudDriveHost,u.a.cloudDriveConfig.shareCloudDriveHost,u.a.docAiChatConfig.docAiChatHost,u.a.imConfig.imHost];
+    ----- verbatim end -----
+
+================================================================================
+[10] POST /1/clouddrive/file/update/hash   (+ POST /1/clouddrive/file/v2/info/list)
+  HTTP method : POST
+  Host        : https://drive-pc.quark.cn (cloudDriveHost)
+  Path        : /1/clouddrive/file/update/hash  |  /1/clouddrive/file/v2/info/list
+  Query       : pr/fr/uc_param_str only
+  Body        : update/hash: JSON {task_id, md5, sha1}. v2/info/list: JSON {fids:[...], fetch_pdir_name:1, filter_secret_check_fail:1}
+  Headers     : Content-Type: application/json; v2/info/list additionally X-U-Drive-Secret-Auth when present
+  Response    : update/hash: data.data (upload-side hash registration, NOT a download checksum API). v2/info/list: data.data = array of file info objects (per-fid detail, e.g. fid/file_name/pdir_name/size).
+  Evidence    :
+    --- share.js @ byte offset 811302 ---
+    window 810782..811822 bytes of share.js (path literal at byte offset 811302)
+    ----- verbatim begin -----
+    h?"/1/clouddrive/098f6bcd4621d373cade4e832627b4f6/upload/pre":"/1/clouddrive/file/upload/pre"),method:"POST",headers:{"Content-Type":"application/json"},retry:2,interval:500,data:w});case 5:return O=e.v,_("\u8bf7\u6c42pre\u6210\u529f"),e.a(2,O.data);case 6:throw{};case 7:return e.a(2)}}),e,null,[[1,3]])})))}function H(e,t,n){return Object(r.b)(this,void 0,void 0,I().m((function r(){var o;return I().w((function(r){for(;;)switch(r.n){case 0:return r.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/file/update/hash"),method:"POST",headers:{"Content-Type":"application/json"},retry:2,interval:100,data:{task_id:e,md5:t,sha1:n}});case 1:return o=r.v,r.a(2,o.data.data)}}),r)})))}function Y(e,t){return Object(r.b)(this,void 0,void 0,I().m((function n(){var r;return I().w((function(n){for(;;)switch(n.n){case 0:return n.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/file/upload/finish"),method:"POST",headers:{"Content-Type":"application/json"},retry:2,interval:500,data
+    ----- verbatim end -----
+    --- share.js @ byte offset 817896 ---
+    window 817376..818416 bytes of share.js (path literal at byte offset 817896)
+    ----- verbatim begin -----
+    ((function(t){for(;;)switch(t.n){case 0:return t.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/file/appeal"),method:"POST",headers:{"Content-Type":"application/json"},data:{fids:e.fids,scene:"SHARE_FAIL",content:e.content.trim()}});case 1:return n=t.v,t.a(2,n.data)}}),t)})))}function ne(e){return Object(r.b)(this,void 0,void 0,I().m((function t(){var n;return I().w((function(t){for(;;)switch(t.n){case 0:return t.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/file/v2/info/list"),method:"POST",headers:Object.assign({"Content-Type":"application/json"},Ie()),data:{fids:e,fetch_pdir_name:1,filter_secret_check_fail:1}});case 1:return n=t.v,t.a(2,n.data.data||[])}}),t)})))}function re(e){return Object(r.b)(this,void 0,void 0,I().m((function t(){var n;return I().w((function(t){for(;;)switch(t.n){case 0:return t.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/share/batch"),method:"POST",headers:{"Content-Type":"application/json"},
+    ----- verbatim end -----
+    --- index.js @ byte offset 954023 ---
+    window 953503..954543 bytes of index.js (path literal at byte offset 954023)
+    ----- verbatim begin -----
+    e({}));case 2:if(22001!==n.code){e.n=3;break}return e.a(2,Promise.reject(Object.assign(Object.assign({},n),{msg:"\u6587\u4ef6\u6d89\u5acc\u8fdd\u89c4"})));case 3:if(!I.isCancel()){e.n=4;break}throw n||{};case 4:return i=function e(){return Object(r.b)(t,void 0,void 0,O().m((function e(){var t,n,r,i,o;return O().w((function(e){for(;;)switch(e.n){case 0:if(!this.hashed){e.n=1;break}return e.a(2);case 1:return e.p=1,e.n=2,this.hashCollect.getHashInfo({name:this.name,file:this.file,partSize:g});case 2:return t=e.v,n=t.md5,r=t.sha1,e.n=3,Object(s.sb)(f,n,r);case 3:i=e.v,this.hashed=!0,i.finish&&(x("\u7ecf\u8fc7 hash \u8ba1\u7b97\uff0c\u53d1\u73b0\u662f\u66fe\u7ecf\u4e0a\u4f20\u8fc7\u7684\u6587\u4ef6\uff0c\u53ef\u4ee5\u95ea\u5b58"),I._stop(),this.isFlashFinish=!0,this.updateProgress(a.b.RUNNING,100),this.finishUpload(l,f,!0)),e.n=5;break;case 4:e.p=4,o=e.v,this.stopUpload(),this.updateProgress(a.b.ERROR,0,{msg:this.size<=0?"\u6682\u4e0d\u652f\u6301\u4e0a\u4f20\u7a7a\u6587\u4ef6":"\u4efb\u52a1\u5f02\u5e38\u8bf7\u91cd\u8bd5"});case 
+    ----- verbatim end -----
+
+================================================================================
+[11] COMMON: request layer (headers, pr/fr, response envelope, login cookies, QR login)
+  HTTP method : -
+  Host        : -
+  Path        : -
+  Query       : -
+  Body        : -
+  Headers     : -
+  Response    : -
+  Evidence    :
+    --- share.js @ byte offset 771924 ---
+    window 771404..772444 bytes of share.js (path literal at byte offset 771924)
+    ----- verbatim begin -----
+    throw new TypeError("@@toPrimitive must return a primitive value.")}return("string"===t?String:Number)(e)}var k=d()("request"),N=o.a.create(),D=[31001,31004];function C(e){var t=e.params,n=e.data,r={params:null,body:null};t&&(r.params=t),n&&(r.body=n);try{return JSON.stringify(r)}catch(e){return"\u65e0\u6cd5\u63d0\u53d6request\u4fe1\u606f"}}function L(e){if(e&&e.data)try{return JSON.stringify(e||{})}catch(e){return"\u65e0\u6cd5\u63d0\u53d6response\u4fe1\u606f"}return"\u65e0\u6cd5\u63d0\u53d6response\u4fe1\u606f"}N.interceptors.request.use((function(e){if(Object(l.i)()){var t=Object(h.a)();return e.params=Object.assign(Object.assign({},e.params),t),e}var n={};return window.tGroup&&(n._t_group=window.tGroup),"post"==e.method?e.data=Object.assign(Object.assign({},e.data),n):"get"==e.method&&(e.params=Object.assign(Object.assign({},e.params),n)),e}));var P=[u.a.cloudDriveConfig.cloudDriveHost,u.a.cloudDriveConfig.memberCloudDriveHost,u.a.cloudDriveConfig.shareCloudDriveHost,u.a.docAiChatConfig.docAiChatHost,u.a.imConfig.imHost];
+    ----- verbatim end -----
+    --- share.js @ byte offset 805084 ---
+    window 804564..805604 bytes of share.js (path literal at byte offset 805084)
+    ----- verbatim begin -----
+    })),A(f,"toString",(function(){return"[object Generator]"})),(I=function e(){return{w:o,m:d}})()}function A(e,t,n,r){var i=Object.defineProperty;try{i({},"",{})}catch(e){i=0}(A=function e(t,n,r,o){if(n)i?i(t,n,{value:r,enumerable:!o,configurable:!o,writable:!o}):t[n]=r;else{var a=function e(n,r){A(t,n,(function(e){return this._invoke(n,r,e)}))};a("next",0),a("throw",1),a("return",2)}})(e,t,n,r)}var _=u()("clouddrive-api"),E,T,M,S,k,N;function D(e){var t=!1,n=a.a.cloudDriveConfig.paramInfo,i=n.ucid,o=Object(r.f)(n,["ucid"]),c=Object.assign({},o);var u=Object.keys(c).map((function(e){return"".concat(e,"=").concat(c[e])})).join("&"),s=-1!==e.indexOf("?");return e=e+(s?"&":"?")+u}function C(e){var t=!1,n=a.a.cloudDriveConfig.paramInfo,i=n.ucid,o=Object(r.f)(n,["ucid"]),c=Object.assign({},o);var u=Object.keys(c).map((function(e){return"".concat(e,"=").concat(c[e])})).join("&"),s=-1!==e.indexOf("?");return e=e+(s?"&":"?")+u}function L(e){return Object(r.b)(this,void 0,void 0,I().m((function t(){var n;return I().w((function(t){for(
+    ----- verbatim end -----
+    --- share.js @ byte offset 367295 ---
+    window 366775..367815 bytes of share.js (path literal at byte offset 367295)
+    ----- verbatim begin -----
+    ,o=!0;i<n.length||i<r.length;){if(n[i]=n[i]?n[i]/1:0,r[i]=r[i]?r[i]/1:0,n[i]>r[i]){o=!0;break}if(n[i]<r[i]){o=!1;break}i++}return o}n.d(t,"b",(function(){return r})),n.d(t,"c",(function(){return i})),n.d(t,"d",(function(){return o})),n.d(t,"f",(function(){return a})),n.d(t,"e",(function(){return c})),n.d(t,"a",(function(){return u})),n.d(t,"h",(function(){return s})),n.d(t,"g",(function(){return l}));var s=function e(){return!!o()},l=function e(){return window.navigator.userAgent.indexOf("QuarkCloudDrivePC/")>-1}},252:function(e,t,n){"use strict";function r(){var e=navigator.userAgent;return e.match(/Windows( )?(NT|XP|ME|9)/)&&!e.match(/Phone/i)&&!e.match(/Bot|Spider|ia_archiver|NewsGator/i)||e.match(/Win( ?9|NT)/i)||e.match(/Go-http-client/i)}n.r(t),n.d(t,"fr",(function(){return i}));var i=window.qkPrivate&&window.qkPrivate.QK_CONTAINER?r()?"win":"mac":"pc"},253:function(e,t){e.exports="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz4KPHN2ZyB3aWR0aD0iNDBweCIgaGVpZ2h0PSI0MHB4IiB2aWV3Qm94PSIwIDAgN
+    ----- verbatim end -----
+    --- share.js @ byte offset 414333 ---
+    window 413813..414853 bytes of share.js (path literal at byte offset 414333)
+    ----- verbatim begin -----
+    use strict";n.r(t),t.default=n.p+"assets/dad82c7d9ca7b8a339ed50c86a1ced42.png"},28:function(e,t,n){"use strict";n.d(t,"d",(function(){return o})),n.d(t,"c",(function(){return a})),n.d(t,"b",(function(){return c})),n.d(t,"e",(function(){return u})),n.d(t,"a",(function(){return s}));var r,i=new(n(49).a);function o(){return window.qkPrivate&&window.qkPrivate.QK_CONTAINER?!!a():!!i.get("__kp")}function a(){return window.qkPrivate&&window.qkPrivate.QK_CONTAINER?window.__globalData&&window.__globalData.uidWsg||"":i.get("__uid")||i.get("__kps")}function c(){return i.get("__chkey")}function u(e){i.set("__chkey",e,{path:"/",maxAge:86400,domain:document.domain})}function s(){return i.get("b-user-id")}},280:function(e,t,n){"use strict";n.d(t,"a",(function(){return s})),n.d(t,"b",(function(){return j}));var r=n(50),i=n(9),o=n.n(i),a=n(1),c=n(78);function u(e){Object(c.g)(e)}function s(e){return null!==Object(c.b)(e)}var l=n(13),f=n(7),d=n(6),p=n(8),v=n(141),b=n(160),h=n(11),m=n(24),g=n(3);function y(){/*! regenerator-runtime -- Copyrigh
+    ----- verbatim end -----
+    --- share.js @ byte offset 79130 ---
+    window 78610..79650 bytes of share.js (path literal at byte offset 79130)
+    ----- verbatim begin -----
+    else{var a=function e(n,r){S(t,n,(function(e){return this._invoke(n,r,e)}))};a("next",0),a("throw",1),a("return",2)}})(e,t,n,r)}var k=a()("user-model"),N=function e(){return!Object(_.c)()&&Object(E.h)()?Promise.resolve(null):Object(T.a)({timeout:3e3})};function D(){var e=new v.a;e.remove("__pus",{path:"/",maxAge:0,domain:l.a.cookieDomain}),e.remove("__puus",{path:"/",maxAge:0,domain:l.a.cookieDomain}),e.remove("__kp",{maxAge:0,domain:l.a.cookieDomain}),e.remove("__kps",{maxAge:0,domain:l.a.cookieDomain}),e.remove("__uid",{maxAge:0,domain:l.a.cookieDomain}),e.remove("__ktd",{maxAge:0,domain:l.a.cookieDomain})}function C(e){try{f.b.baseParam({user_type:e})}catch(e){}}var L=function e(){Object(h.a)()||location.replace("".concat(location.origin))},P=function e(){Object(h.a)()||(Object(_.c)()||Object(_.b)()?location.replace("".concat(l.a.logoutUrl).concat(encodeURIComponent("".concat(location.protocol,"//").concat(location.host).concat(location.pathname).concat(location.search)))):location.replace("".concat(l.a.logoutUrl).concat(
+    ----- verbatim end -----
+    --- index.js @ byte offset 2581258 ---
+    window 2580738..2581778 bytes of index.js (path literal at byte offset 2581258)
+    ----- verbatim begin -----
+    e({instance:n}))}),200)}))})),this.initLoginLottie()}},{key:"componentWillUnmount",value:function e(){this.clearPollTimer(),this.endQrCodeFetch(),this.removeNetChange()}},{key:"endQrCodeFetch",value:function e(){this.controller&&(this.controller.abort(),this.controller=void 0)}},{key:"fetchTokenLoop",value:function e(){var t,n,r,i;return Object(g.b)(this,void 0,void 0,Te().m((function e(){var o=this,a,s,c,l,d,p;return Te().w((function(e){for(;;)switch(e.n){case 0:return e.n=1,ee({url:"https://uop.quark.cn/cas/ajax/getTokenForQrcodeLogin",retry:4,interval:300});case 1:if(a=e.v,s=Oe(a,2),c=s[0],l=s[1],!c){e.n=2;break}return this.onError(c),e.a(2);case 2:if(d=(null===(n=null===(t=null==l?void 0:l.data)||void 0===t?void 0:t.members)||void 0===n?void 0:n.token)||"",p=Object(f.a)(u.a.scanLoginPage,{token:d,client_id:"532",ssb:"weblogin",uc_param_str:"",uc_biz_str:"S:custom|OPT:SAREA@0|OPT:IMMERSIVE@1|OPT:BACK_BTN_STYLE@0"}),this.onBegin(p),this.setState({loading:!1}),!(null===(i=null===(r=this.controller)||void 0===r?void 0:r.sign
+    ----- verbatim end -----
+    --- index.js @ byte offset 2582188 ---
+    window 2581668..2582708 bytes of index.js (path literal at byte offset 2582188)
+    ----- verbatim begin -----
+    ),this.onBegin(p),this.setState({loading:!1}),!(null===(i=null===(r=this.controller)||void 0===r?void 0:r.signal)||void 0===i?void 0:i.aborted)){e.n=3;break}return this.clearPollTimer(),e.a(2);case 3:this.pollTimer=setInterval((function(){o.queryLoginSt(d)}),2e3);case 4:return e.a(2)}}),e,this)})))}},{key:"queryLoginSt",value:function e(t){return Object(g.b)(this,void 0,void 0,Te().m((function e(){var n,r,i,o,a;return Te().w((function(e){for(;;)switch(e.n){case 0:return e.n=1,ee({url:"https://uop.quark.cn/cas/ajax/getServiceTicketByQrcodeToken",params:{token:t},retry:2,interval:200});case 1:if(n=e.v,r=Oe(n,2),i=r[0],o=r[1],!i){e.n=2;break}return this.clearPollTimer(),this.onError(i),e.a(2);case 2:2e6===(a=null==o?void 0:o.status)&&(this.clearPollTimer(),this.props.onSuccess(o.data.members.service_ticket,Ie.a.SCAN));case 3:return e.a(2)}}),e,this)})))}},{key:"clearPollTimer",value:function e(){this.pollTimer&&(clearInterval(this.pollTimer),this.pollTimer=null)}},{key:"render",value:function e(){var t=this,n=this.state,r=n.loa
+    ----- verbatim end -----
+
+================================================================================
+END OF SPEC

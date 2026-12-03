@@ -1,0 +1,18 @@
+===== M1_download_info_mapping | share.js | window 830900..831900 =====
+ethod:"GET",responseType:"text",params:{task_id:e}});case 1:return n=t.v,t.a(2,n)}}),t)})))}function Re(e){try{var t=document.createElement("a");document.body.appendChild(t),t.style.display="none";var n=window.URL.createObjectURL(new Blob([]));t.href=n,t.download=e,t.click(),window.URL.revokeObjectURL(n)}catch(e){console.error(e)}}function ze(e){var t=document.createElement("iframe");t.src=e,t.style.display="none",document.body.appendChild(t)}function Ue(e){return Object(r.b)(this,void 0,void 0,I().m((function t(){return I().w((function(t){for(;;)switch(t.n){case 0:return d.b.event("download_evt",{size:(e.size||0)/1024/1024,suffix:Object(f.v)(e.file_name),file_type:Object(f.l)(e.format_type,e.file_type,e),file_ext:Object(f.v)(e.file_name),file_source:e.file_source,file_id:e.fid}),t.a(2,new Promise((function(t){e.size>0?ze(e.download_url):Re(e.file_name),setTimeout((function(){t()}),500)})))}}),t)})))}function Fe(){return Object(r.b)(this,void 0,void 0,I().m((function e(){var t;return I
+
+===== M2_share_module_export_map | share.js | window 59250..59580 =====
+turn $})),n.d(t,"o",(function(){return ee})),n.d(t,"s",(function(){return te})),n.d(t,"F",(function(){return ne})),n.d(t,"E",(function(){return re})),n.d(t,"t",(function(){return ie})),n.d(t,"p",(function(){return oe})),n.d(t,"u",(function(){return ae})),n.d(t,"r",(function(){return ue})),n.d(t,"v",(function(){return se})),n.d(t
+
+### [index.js] "byPath"
+
+### [index.js] "PathBy"
+
+### [share.js] "byPath"
+
+### [share.js] calls like ".p)(" near path/fid hints
+
+### [index.js] calls like ".p)(" near path/fid hints
+  off=5492641 :: .p)({pFid:t,filePaths:s,isDefault:n,fullPath:r,source:"upload_drag"}).catch((function(){Object(ei.s)({pFid:t,filePaths:s,isDefault:n,fullPath:r,source:"upload_drag"})})):Object(ei.s)({pFid:t,filePaths:s,isDefault:n,fullPath:r,source:"upload_drag"}).catch((func
+
+### index.js share-api module id = null
