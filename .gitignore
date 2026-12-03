@@ -18,6 +18,9 @@ docs/evidence/raw/
 .secrets/
 .tmp-share.txt
 
+# 本仓的 git worktree（返工/实验用的隔离工作树，不入库）
+.worktrees/
+
 # 编辑器 / 系统
 .vscode/
 .idea/

@@ -1,0 +1,30 @@
+# 夸克 sharepage/save：stoken 放请求体 vs 放请求头 —— 原始响应落证
+# capture_time_utc: 2026-12-03T17:50:09.542Z
+# 目标：证明「stoken 必须放请求体」；放 x-clouddrive-st 头会被服务端判为非法 token。
+# 脱敏：pwd_id（分享 token）与 stoken 一律写成 <TOKEN>；本文件不含提取码、cookie 值。
+# 本次探测用**合成占位码**（<SYNTHETIC>）取 stoken，**未使用真实提取码**，也未触发任何写操作（转存被夸克规则拒绝，无副本产生）。
+
+=== A. 取 stoken（sharepage/token）===
+POST https://drive-pc.quark.cn/1/clouddrive/share/sharepage/token?pr=ucpro&fr=pc
+body: {"pwd_id": "<TOKEN>", "passcode": "<SYNTHETIC>", "support_visit_limit_private_share": true}
+response_status: 200
+response_body: {"status":200,"code":0,"message":"ok","data":{"stoken":"<TOKEN>","share_type":0}}
+
+=== B. stoken 只放请求头（x-clouddrive-st）→ 鉴权失败 ===
+POST https://drive-pc.quark.cn/1/clouddrive/share/sharepage/save?pr=ucpro&fr=pc
+headers: {"content-type":"application/json","x-clouddrive-st":"<STOKEN>"}
+body: {"pwd_id": "<TOKEN>", "pdir_fid": "0", "to_pdir_fid": "", "scene": "link", "pdir_save_all": true}   ← body 里**没有** stoken
+response_status: 400
+response_body: {"status":400,"code":14001,"message":"Bad Parameter: [非法token]","req_id":"95t5ih-2bcdf9f714542d","timestamp":1796320209}
+
+=== C. stoken 放请求体 → 鉴权通过（随后被账号规则拒绝，与本项无关）===
+POST https://drive-pc.quark.cn/1/clouddrive/share/sharepage/save?pr=ucpro&fr=pc
+headers: {"content-type":"application/json"}
+body: {"pwd_id": "<TOKEN>", "pdir_fid": "0", "to_pdir_fid": "", "scene": "link", "pdir_save_all": true, "stoken": "<STOKEN>"}
+response_status: 404
+response_body: {"status":404,"code":41017,"message":"用户禁止转存自己的分享","req_id":"99m99l-2bcdf9f7e4c536","timestamp":1796320209}
+
+=== 结论 ===
+B（stoken 在头）→ HTTP 400 / code 14001 / "Bad Parameter: [非法token]" —— 鉴权就没过；
+C（stoken 在体）→ 鉴权通过，进入业务层（自有分享被 41017 拒绝，说明请求体形态是对的）。
+⇒ stoken 必须放**请求体**；x-clouddrive-st 头不是桌面端的传递方式。

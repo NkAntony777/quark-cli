@@ -20,6 +20,21 @@
 
 原始文件保留在本机 `docs/evidence/raw/`（已 gitignore），派生记录进 git。
 
+## 份数口径（自检脚本按这个口径打印）
+
+| 类别 | 份数 | 是否入库 |
+|---|---|---|
+| 派生记录（带时间戳的 `.txt`） | **17** | 是 |
+| 证据说明（`README.md`） | 1 | 是 |
+| **跟踪文件合计** | **18** | — |
+| 原始抓取（`raw/` 下的 bundle） | **3** | 否（sha256 记在 `fetch_log.txt`，可复现） |
+
+> 早期版本把 `raw/` 也算进"证据记录数"，报成 19 份 —— 口径是错的：原始 bundle 是可再生的下载产物，不是派生记录。
+> 现在 `node scripts/check-evidence.js` 会**分别**打印「派生记录 N 份」「原始抓取 M 份」「跟踪文件合计 K 个」。
+>
+> 份数变化：2026-12-04 返工时为「stoken 放体 vs 放头」补了一份落证（`2026-12-03T17-50-09Z_stoken_placement.txt`），
+> 派生记录 16 → 17、跟踪文件 17 → 18；原始抓取仍是 3 份。
+
 ## 文件清单
 
 ### 派生记录（进 git）
@@ -40,6 +55,9 @@
 | `<ts>_stage10_login_cookies.txt` | 登录/登出 cookie 与二维码登录端点 |
 | `<ts>_stage11_download_pathlookup.txt` | 下载直链链路与路径查找方式排查 |
 | `<ts>_stage12_task_member.txt` | task 端点与 member 端点 |
+| `2026-12-03T17-35-09Z_real_account_run.txt` | **真实账号**跑 doctor / ls / search / transfer / verify 的命令与输出 + 退出码。分享 token 与提取码已掩码（`<TOKEN>` / `<REDACTED>`） |
+| `2026-12-03T17-35-09Z_cdn_download_behavior.txt` | 下载直链的 CDN 行为实测：同一 URL 浏览器导航 200 / fetch 412 的全部组合与响应原文 |
+| `2026-12-03T17-50-09Z_stoken_placement.txt` | stoken 放请求体 vs 放请求头的**原始响应**（pwd_id/stoken 全掩码，未使用真实提取码） |
 
 ### 原始抓取（不进 git）
 
@@ -47,7 +65,7 @@
 |---|---|---|
 | `raw/<ts>_share.js` | 1,111,469 B | `<ts>_fetch_log.txt` |
 | `raw/<ts>_index.js` | 5,886,808 B | `<ts>_fetch_log.txt` |
-| `raw/<ts>_vendor.js` | 3,604,480 B | `<ts>_fetch_log.txt` |
+| `raw/<ts>_vendor.js` | 3,604,481 B | `<ts>_fetch_log.txt` |
 
 ## 复现
 

@@ -363,7 +363,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| `docs/evidence/2026-12-03T16-27-08Z_share.js` / `_index.js` / `_vendor.js` | 原始 bundle（sha256 见 fetch_log） |
+| `docs/evidence/raw/2026-12-03T16-27-08Z_share.js` / `_index.js` / `_vendor.js` | 原始 bundle（**在 raw/ 下，不入库**；sha256 见 fetch_log） |
 | `docs/evidence/2026-12-03T16-27-08Z_fetch_log.txt` | 抓取命令/URL/请求头/全部响应头/sha256/字节数/时间 + 7 个匿名探测的完整请求与响应 |
 | `docs/evidence/2026-12-03T16-27-08Z_endpoint_spec.txt` | **逐端点规格**：方法/路径/query/body/响应字段 + 每处调用的字节偏移 + 前后各 520 字符的**原文片段** |
 | `docs/evidence/2026-12-03T16-27-08Z_stage1_literal_scan.txt` | 端点字面量全量扫描（offset + 上下文） |
@@ -378,6 +378,7 @@
 | `docs/evidence/2026-12-03T16-27-08Z_stage10_login_cookies.txt` | Cookie 与 uid 取值原文 |
 | `docs/evidence/2026-12-03T16-27-08Z_stage11_download_pathlookup.txt` | 下载字段映射 + 路径检索 |
 | `docs/evidence/2026-12-03T16-27-08Z_stage12_task_member.txt` | task 状态枚举 / member 字段 |
+| `docs/evidence/2026-12-03T17-50-09Z_stoken_placement.txt` | stoken 放请求体 vs 放请求头的**原始响应**（pwd_id/stoken 全掩码，未用真实提取码） |
 | `scripts/evidence/*.mjs` | 可复现上述证据的提取/探测脚本（原 `docs/_tmp_*.mjs`，已移入 scripts/evidence/） |
 
 ---
@@ -392,7 +393,11 @@
 ### 15.1 `sharepage/save` 的 stoken 在**请求体**，不在 `x-clouddrive-st` 头
 
 §0.3 说「Web CLI 不需要 `x-clouddrive-st` 头」——那是对的，但**stoken 必须进 body**。
-实测：stoken 放 `x-clouddrive-st` 头 → `400 Bad Parameter: [非法token]`；放 body 的 `stoken` 字段 → 鉴权通过。
+**已落证**（`docs/evidence/2026-12-03T17-50-09Z_stoken_placement.txt`，2026-12-03T17:50:09Z 抓取）：
+- stoken 只放 `x-clouddrive-st` 头、body 里没有 stoken → `HTTP 400` / `code=14001` / `Bad Parameter: [非法token]`；
+- stoken 放 body 的 `stoken` 字段 → 鉴权通过（随后被账号规则 41017 拒绝，说明请求体形态本身是对的）。
+
+该次探测**未使用真实提取码**（用合成占位值取 stoken，文件里 pwd_id 与 stoken 均已掩码）。
 
 最终请求体（自测分享转存）：
 
@@ -425,7 +430,13 @@ HTTP 404  {"status":404,"code":41017,"message":"用户禁止转存自己的分�
 
 - **纯 Cookie，无 Bearer**（与 §0.3 一致）。
 - 关键 cookie：`__pus`（会话）、`__puus`、`__kp`（登录标志）、`__uid`、`__kps`、`__ktd`、`ctoken`、`b-user-id`。
-- **`__pus` / `__puus` 是 HttpOnly** —— 页面里的 `document.cookie` 读不到它们；
+- **`__pus` / `__puus` 在 `pan.quark.cn` 页面的 `document.cookie` 里不可见**，但在 CDP 的 `Network.getAllCookies` 里可见。
+  ⚠️ **这是观察到的现象，不等于已证明它们是 HttpOnly**：另一种同样成立的解释是它们是
+  **主机专属（host-only）cookie**（绑在别的子域上，页面自然读不到）。
+  本轮**没有**拿到 HttpOnly 属性的直接证据（bundle 里只看到前端用 cookie 库**删除**这两个名字，
+  而 cookie 库删不动 HttpOnly 属性，这反而倾向于「非 HttpOnly」，与上面的观察一致）。
+  无论哪种解释，**工程结论不变**：只靠页面可见的那部分 cookie 调 API 会被判 `401 require login`，
+  必须拿到**完整** cookie 集（本 CLI 用 CDP `Network.getAllCookies` 取，浏览器自己解密）；
   只用可见的那部分 cookie 调 API 会得到 `401 {code:31001, message:"require login [guest]"}`（实测）。
 - 扫码登录链路（人工扫码，CLI 不绕过）：
   `GET uop.quark.cn/cas/ajax/getTokenForQrcodeLogin` → `data.members.token`
@@ -468,6 +479,6 @@ HTTP 404  {"status":404,"code":41017,"message":"用户禁止转存自己的分�
 
 | 文件 | 内容 |
 |---|---|
-| `docs/evidence/2026-12-03T17-35-09Z_real_account_run.txt` | 真实账号跑 doctor / ls / search / transfer / verify 的**完整命令与输出 + 退出码** |
+| `docs/evidence/2026-12-03T17-35-09Z_real_account_run.txt` | 真实账号跑 doctor / ls / search / transfer / verify 的命令与输出 + 退出码。**transfer 段的分享 token 与提取码已掩码**（`<TOKEN>` / `<REDACTED>`，这两个值不进仓库、不进 git 历史）；verify 段是修完 `verifiedBy` 语义后复跑的逐字输出 |
 | `docs/evidence/2026-12-03T17-35-09Z_cdn_download_behavior.txt` | 下载直链的 CDN 行为实测（412 vs 200 的全部组合与原文） |
 | `scripts/evidence/*.mjs` | 可复现上述证据的提取/探测脚本（原 docs/_tmp_*.mjs，已移入 scripts/evidence/） |

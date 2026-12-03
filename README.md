@@ -77,7 +77,7 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 | `transfer` | `quark transfer <url> [--pwd CODE] [--dry-run] [--yes]` | 分享转存到**网盘根目录**；成功输出给出落地名字（`savedName` / `savedNames` / `savedPath` / `savedPaths`） |
 | `search` | `quark search <keyword> [--regex] [--limit N]` | 按名字找网盘内路径。默认走夸克原生检索；`--regex` 改为遍历后正则过滤（带上限） |
 | `ls` | `quark ls [path]` | 列目录。**单文件路径也返回该文件自身**，结果可直接喂给 `get` |
-| `get` | `quark get <path> [-o dir] [--resume] [--force]` | 分块下载（Range）+ **size 校验** + **断点续传**；输出 `size` / `verified` / `md5` / `md5Match` |
+| `get` | `quark get <path> [-o dir] [--resume] [--force]` | 分块下载（Range）+ **size 校验** + **断点续传**；输出 `size` / `verified` / `md5` / `md5Match`。⚠️ **直连腿会被夸克 CDN 以 412 挡下**（签名直链只认真实浏览器导航）——见「已知限制」 |
 | `doctor` | `quark doctor` | 体检：配置 / 登录态 / 接口可达性。`ok=false` 时退出码非 0 |
 | `verify` | `quark verify <本地文件> [--path <网盘路径>]` | 把本地已下载的文件与网盘权威元数据（size + md5）逐项比对，输出 `verified` / `md5Match` / `md5Obfuscated` / 文件头 |
 | `error` | `quark error <code>` | 离线查结构化错误码 |
@@ -150,14 +150,15 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 
 ## 错误码表
 
-结构化错误码共 `N` 条（用 `quark error <code> --json` 查，`N` 以实际输出为准；表里有的条目见 `lib/error-codes.js`）：
+结构化错误码共 **23** 条（用 `quark error <code> --json` 查；表即 `lib/error-codes.js` 的 `ERRORS`，条数由 `REGISTERED_COUNT` 维护）：
 
 - CLI 自身 errno：`1` GENERIC_FAILURE、`2` USAGE_ERROR、`3` NOT_LOGGED_IN、`4` REMOTE_REJECTED、`5` VERIFY_FAILED、
   `6` NOT_FOUND、`7` EXTRACTION_CODE_ERROR、`8` HUMAN_INTERACTION_REQUIRED、`9` PARTIAL_FAILURE、
   `10` NETWORK_ERROR、`11` RATE_LIMITED、`12` DOWNLOAD_URL_EXPIRED、`13` SHARE_EXPIRED、
-  `14` API_ENVELOPE_ERROR、`15` DOWNLOAD_INTERRUPTED、`16` UNSUPPORTED；
-- 夸克远端业务码（实测）：`31001` 需登录、`31004` 需登录、`41006` 分享不存在、`41008` 需要访问码、
-  `41016` stoken 过期、`14001` 参数不合法。
+  `14` API_ENVELOPE_ERROR、`15` DOWNLOAD_INTERRUPTED、`16` UNSUPPORTED、`17` CANNOT_SAVE_OWN_SHARE；
+- 夸克远端业务码：`31001` 需登录（**实测**）、`31004` 需登录（**bundle 静态事实**，未单独观测）、
+  `41006` 分享不存在（实测）、`41008` 需要访问码（bundle 静态事实）、`41016` stoken 过期（bundle 静态事实）、
+  `14001` 参数不合法（**实测**，见 `docs/evidence/2026-12-03T17-50-09Z_stoken_placement.txt`）。
 
 每条都有 `name` / `description` / `severity` / `retryable` / `action`，Agent 可据此判断「退避重试」还是「要人介入」。
 `--verbose` 会额外给出 `internalDetail`（实测记录与排查线索）。
@@ -179,6 +180,10 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
   `verified=true` 来自 **size 校验**。两个 md5 都会如实输出，供人工判断。
 - **路径定位靠逐段下钻**：前端 Web 端也没有「路径 → fid」的通用接口（`file/info/path_list` 在 4.6.9 bundle 里只有封装、没有调用点，
   请求体字段未确认），所以本 CLI 用 `file/sort` 逐层匹配 `file_name`。深目录会多次往返。
+- **默认数据目录在用户主目录（Windows 上是 C 盘）**：本项目要求「一切落 D 盘」，跑之前请显式指定
+  `$env:QUARK_CONFIG_DIR` / `$env:QUARK_HOME` 指向 D 盘；`doctor` 的 `config.file` 会显示实际生效路径。
+- **doctor 的登录态是三态**：`logged-in` / `not-logged-in` / `unknown`。网络故障时给 `unknown`（"无法判定"），
+  不会把"网断了"误报成"未登录"。
 - **转存落点是网盘根目录**：夸克没有 bdp 的「引擎当前工作目录」概念，`destination` 固定为 `quark-root`，
   `savedPath` 形如 `/目录名`。
 - `search --regex` 会遍历目录树（默认上限 2000 项 / 8 层），**不是**批量抓取正文。

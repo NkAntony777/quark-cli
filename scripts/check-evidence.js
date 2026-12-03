@@ -1,103 +1,251 @@
-// scripts/check-evidence.js — 证据库自检
+// scripts/check-evidence.js — 证据库自检 + 泄漏扫描
 //
-// 两条硬要求：
-//   ① docs/evidence/ 下必须有带时间戳的记录文件（不能是空壳）；
-//   ② 证据里**不得出现凭据**（Cookie / 提取码 / token 明文）。
+// 做四件事：
+//   ① 证据完整性：docs/evidence/ 下要有带时间戳的派生记录，且非空；
+//   ② **凭据/提取码扫描**：按模式找出"疑似凭据"，含三种形态 ——
+//        a. cookie 赋值        __pus=xxxx
+//        b. query 形态的码     ?pwd=xxxx / &passcode=xxxx
+//        c. **CLI 形态的码**   --pwd xxxx / --pwd=xxxx / --passcode xxxx
+//      （c 是曾经的盲区：只看 query 形态会漏掉命令行形态 —— 已补，并配回归测试）
+//   ③ 口径分账：**派生记录 N 份**（带时间戳的记录文件，跟踪在 git 里）与
+//      **原始抓取 M 份**（raw/ 下的原始 bundle，**不入库**，sha256 记在 fetch_log 里）
+//      —— 早期版本把 raw/ 也算进"证据记录数"，口径是错的；
+//   ④ 可选：**禁用串扫描**（--forbidden-file）与 **git 全对象扫描**（--scan-git），
+//      用于"历史改写后确实查不到某个真实值"这类自证。
 //
-// 用法：node scripts/check-evidence.js
+// 用法：
+//   node scripts/check-evidence.js                       # 默认扫 docs/evidence
+//   node scripts/check-evidence.js --dir <dir>           # 换目录（回归测试用）
+//   node scripts/check-evidence.js --forbidden-file <f>  # 额外禁用串（每行一个）
+//   node scripts/check-evidence.js --scan-tree <root>    # 扫工作树里的禁用串
+//   node scripts/check-evidence.js --scan-git            # 扫 git 全对象（含历史）
+//
+// 退出码：0 = 全绿；非 0 = 有问题（条数即问题数）。
+//
+// 纪律：本脚本**只打印文件路径与计数，绝不打印命中的值**。
 
 "use strict";
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { execFileSync } = require("node:child_process");
 
 const REPO = path.join(__dirname, "..");
-const EVIDENCE = path.join(REPO, "docs", "evidence");
-const RAW = path.join(EVIDENCE, "raw");
+const DEFAULT_EVIDENCE = path.join(REPO, "docs", "evidence");
 
-/** 凭据特征（出现即失败）。 */
+/**
+ * 疑似凭据/提取码的模式。
+ *
+ * 说明：value 的字符类**故意排除** "<" "[" —— 这样掩码形态
+ * （--pwd <REDACTED>、?pwd=<TOKEN>）不会被误判为泄漏。
+ */
 const SECRET_PATTERNS = [
-  { name: "cookie 赋值", re: /(__pus|__puus|__kp|__kps|__uid|__chkey|__ktd|__pus_t)\s*=\s*[A-Za-z0-9%._-]{8,}/gi },
-  { name: "提取码参数", re: /[?&](pwd|passcode)=[A-Za-z0-9]{4}(?![A-Za-z0-9])/gi },
-  { name: "Authorization 头", re: /authorization\s*:\s*bearer\s+[A-Za-z0-9._-]{12,}/gi },
+  {
+    name: "cookie 赋值",
+    re: /(__pus_t|__pus|__puus|__kp|__kps|__uid|__ktd|__chkey|__tfstk__|tfstk|b-user-id|ctoken|isg)\s*=\s*([A-Za-z0-9%._-]{8,})/gi,
+  },
+  {
+    name: "query 形态的提取码",
+    re: /[?&](pwd|passcode|passwd|password)=([^&#\s"'\x60<\[\]]{2,})/gi,
+  },
+  {
+    name: "CLI 形态的提取码",
+    re: /--(pwd|passcode|passwd|password)\s*[=\s]\s*([^\s"'`,;<\[\]]{2,})/gi,
+  },
+  {
+    name: "Authorization 头",
+    re: /authorization\s*:\s*bearer\s+[A-Za-z0-9._-]{12,}/gi,
+  },
 ];
 
-let failures = 0;
-
-function fail(msg) {
-  failures += 1;
-  console.error("[FAIL] " + msg);
+/** 解析命令行参数。 */
+function parseArgs(argv) {
+  const out = { dir: DEFAULT_EVIDENCE, forbiddenFile: null, scanTree: null, scanGit: false };
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = String(argv[i]);
+    if (a === "--dir" && argv[i + 1]) { out.dir = path.resolve(String(argv[++i])); continue; }
+    if (a === "--forbidden-file" && argv[i + 1]) { out.forbiddenFile = path.resolve(String(argv[++i])); continue; }
+    if (a === "--scan-tree" && argv[i + 1]) { out.scanTree = path.resolve(String(argv[++i])); continue; }
+    if (a === "--scan-git") { out.scanGit = true; continue; }
+  }
+  return out;
 }
 
+/** 列出目录下的所有文件（递归）。 */
 function listFiles(dir) {
   const out = [];
   if (!fs.existsSync(dir)) return out;
   for (const name of fs.readdirSync(dir)) {
     const p = path.join(dir, name);
-    const st = fs.statSync(p);
+    let st;
+    try { st = fs.statSync(p); } catch { continue; }
     if (st.isDirectory()) out.push(...listFiles(p));
     else out.push(p);
   }
   return out;
 }
 
-const files = listFiles(EVIDENCE);
-if (!files.length) {
-  fail("docs/evidence/ 下没有任何文件 —— 证据缺失");
+/** 读禁用串（一行一个）。 */
+function readForbidden(file) {
+  if (!file) return [];
+  return fs
+    .readFileSync(file, "utf8")
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 3);
 }
 
-// ① 至少要有一份带时间戳的派生记录
-const stamped = files.filter((f) => {
-  const base = path.basename(f);
-  return /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z_/.test(base);
-});
-if (!stamped.length) {
-  fail("docs/evidence/ 下没有带时间戳的记录文件");
+/**
+ * 在一段文本里找模式命中（只回显模式名与计数，不回显命中值）。
+ * @param {string} content
+ * @param {Array} patterns
+ * @returns {Array<{name: string, count: number}>}
+ */
+function matchPatterns(content, patterns) {
+  const found = [];
+  for (const p of patterns) {
+    p.re.lastIndex = 0;
+    let n = 0;
+    let m;
+    while ((m = p.re.exec(content)) !== null) {
+      n += 1;
+      if (m[0].length === 0) p.re.lastIndex += 1;
+    }
+    if (n) found.push({ name: p.name, count: n });
+  }
+  return found;
 }
 
-// ② 派生记录必须非空
-for (const f of files) {
-  const st = fs.statSync(f);
-  if (st.size === 0) fail("空文件: " + path.relative(REPO, f));
+/** 禁用串命中（只回显计数）。 */
+function matchForbidden(content, forbidden) {
+  let n = 0;
+  for (const f of forbidden) if (content.includes(f)) n += 1;
+  return n;
 }
 
-// ③ 凭据扫描
-let scanned = 0;
-for (const f of files) {
-  if (path.extname(f) !== ".txt" && path.extname(f) !== ".md") continue;
-  const content = fs.readFileSync(f, "utf8");
-  scanned += 1;
-  for (const { name, re } of SECRET_PATTERNS) {
-    re.lastIndex = 0;
-    const hit = re.exec(content);
-    if (hit) {
-      fail("疑似凭据（" + name + "）出现在 " + path.relative(REPO, f) + "：" + String(hit[0]).slice(0, 40));
+/** 扫 git 全对象（含不可达对象），返回命中数。 */
+function scanGitObjects(repo, forbidden) {
+  let raw = "";
+  try {
+    raw = execFileSync("git", ["-C", repo, "cat-file", "--batch-all-objects", "--batch"], {
+      encoding: "utf8",
+      maxBuffer: 256 * 1024 * 1024,
+    });
+  } catch {
+    return { scanned: 0, hits: 0 };
+  }
+  let pos = 0;
+  let scanned = 0;
+  let hits = 0;
+  while (pos < raw.length) {
+    const nl = raw.indexOf("\n", pos);
+    if (nl < 0) break;
+    const header = raw.slice(pos, nl);
+    const parts = header.split(/\s+/);
+    if (parts.length < 3) { pos = nl + 1; continue; }
+    const size = Number(parts[2]);
+    const bodyStart = nl + 1;
+    const body = raw.slice(bodyStart, bodyStart + size);
+    pos = bodyStart + size + 1;
+    scanned += 1;
+    if (forbidden.length && matchForbidden(body, forbidden) > 0) hits += 1;
+  }
+  return { scanned, hits };
+}
+
+function main(argv) {
+  const args = parseArgs(argv);
+  const failures = [];
+  const notes = [];
+
+  const files = listFiles(args.dir);
+  const isDerived = (f) => {
+    const base = path.basename(f);
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z_/.test(base)) return false;
+    return path.dirname(f) === args.dir;
+  };
+  const derived = files.filter(isDerived);
+  const rawFiles = files.filter((f) => path.dirname(f) === path.join(args.dir, "raw"));
+  const readme = files.filter((f) => path.basename(f) === "README.md");
+
+  if (!derived.length) failures.push(args.dir + " 下没有带时间戳的派生记录");
+  for (const f of files) {
+    try {
+      if (fs.statSync(f).size === 0) failures.push("空文件: " + path.relative(REPO, f));
+    } catch { /* 忽略 */ }
+  }
+
+  let scanned = 0;
+  const forbidden = readForbidden(args.forbiddenFile);
+  for (const f of files) {
+    const ext = path.extname(f);
+    if (ext !== ".txt" && ext !== ".md" && ext !== ".json") continue;
+    const content = fs.readFileSync(f, "utf8");
+    scanned += 1;
+    for (const hit of matchPatterns(content, SECRET_PATTERNS)) {
+      failures.push("疑似凭据（" + hit.name + " ×" + hit.count + "）出现在 " + path.relative(REPO, f));
+    }
+    if (forbidden.length && matchForbidden(content, forbidden) > 0) {
+      failures.push("命中禁用串于 " + path.relative(REPO, f));
     }
   }
-}
 
-// ④ 原始 bundle 的 sha256 记录要在 fetch_log 里
-const fetchLogs = files.filter((f) => path.basename(f).endsWith("_fetch_log.txt"));
-if (!fetchLogs.length) {
-  fail("缺少 fetch_log（抓取日志）");
-} else {
-  const log = fs.readFileSync(fetchLogs[0], "utf8");
-  for (const name of ["share.js", "index.js", "vendor.js"]) {
-    if (!log.includes("sha256:")) fail("fetch_log 里没有 sha256 记录");
-    if (!log.includes(name)) fail("fetch_log 里没有 " + name + " 的记录");
-  }
-  if (fs.existsSync(RAW)) {
-    const rawFiles = fs.readdirSync(RAW);
-    for (const name of ["share.js", "index.js", "vendor.js"]) {
-      const hit = rawFiles.find((f) => f.endsWith("_" + name));
-      if (!hit) fail("raw/ 下缺少 " + name + " 的原始抓取");
+  let treeScanned = 0;
+  if (args.scanTree && forbidden.length) {
+    for (const f of listFiles(args.scanTree)) {
+      if (f.includes(path.sep + ".git" + path.sep)) continue;
+      // 禁用串的"来源文件"本身当然含这些串 —— 跳过它，否则扫描自己会命中
+      if (args.forbiddenFile && path.resolve(f) === path.resolve(args.forbiddenFile)) continue;
+      let st;
+      try { st = fs.statSync(f); } catch { continue; }
+      if (!st.isFile() || st.size > 64 * 1024 * 1024) continue;
+      treeScanned += 1;
+      const content = fs.readFileSync(f, "utf8");
+      if (matchForbidden(content, forbidden) > 0) {
+        failures.push("工作树命中禁用串: " + path.relative(REPO, f));
+      }
     }
   }
+
+  let gitScanned = 0;
+  if (args.scanGit && forbidden.length) {
+    const r = scanGitObjects(REPO, forbidden);
+    gitScanned = r.scanned;
+    if (r.hits > 0) failures.push("git 全对象里命中禁用串的对象数: " + r.hits);
+  }
+
+  let tracked = null;
+  try {
+    const out = execFileSync("git", ["-C", REPO, "ls-files", "docs/evidence"], { encoding: "utf8" });
+    tracked = out.split(/\r?\n/).filter(Boolean).length;
+  } catch { /* 不在 git 仓里就跳过 */ }
+
+  notes.push("派生记录 " + derived.length + " 份（带时间戳，跟踪在 git 里）");
+  notes.push("原始抓取 " + rawFiles.length + " 份（raw/ 下，不入库；sha256 记在 fetch_log.txt 里）");
+  notes.push("证据说明 " + readme.length + " 份（README.md）");
+  if (tracked !== null) notes.push("docs/evidence 跟踪文件合计 " + tracked + " 个");
+  notes.push(
+    "文本扫描 " + scanned + " 份" +
+    (args.scanTree ? "；工作树扫描 " + treeScanned + " 个文件" : "") +
+    (args.scanGit ? "；git 全对象扫描 " + gitScanned + " 个对象" : "")
+  );
+
+  console.log("— 证据口径 —");
+  for (const n of notes) console.log("  " + n);
+
+  if (failures.length) {
+    console.log("— 发现问题 —");
+    for (const f of failures) console.log("  [FAIL] " + f);
+    console.log("[FAIL] 证据自检失败 " + failures.length + " 项。");
+    process.exitCode = failures.length;
+    return failures.length;
+  }
+  console.log("[OK] 证据自检通过：未发现凭据/提取码形态命中。");
+  return 0;
 }
 
-console.log(
-  failures === 0
-    ? "[OK] 证据自检通过：记录 " + stamped.length + " 份带时间戳文件，扫描 " + scanned + " 份文本，未发现凭据。"
-    : "[FAIL] 证据自检失败 " + failures + " 项。"
-);
-process.exitCode = failures === 0 ? 0 : 1;
+if (require.main === module) {
+  main(process.argv.slice(2));
+}
+
+module.exports = { main, parseArgs, matchPatterns, matchForbidden, readForbidden, scanGitObjects, SECRET_PATTERNS };

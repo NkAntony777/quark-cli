@@ -436,7 +436,7 @@ async function cmdDoctor(args, ctx) {
   emit(result, Object.assign({}, ctx, {
     text: (r) => {
       console.log("总体: " + (r.ok ? "正常" : "异常"));
-      console.log("登录态: " + (r.login.ok ? "已登录" : "未登录") + "（来源 " + r.login.source + "）");
+      console.log("登录态: " + (r.login.detail || (r.login.ok ? "已登录" : "未登录")) + "（来源 " + r.login.source + "）");
       console.log("接口:   " + r.api.detail);
       console.log("账号:   " + r.member.detail);
       for (const w of r.warnings || []) console.log("[WARN] " + w);
