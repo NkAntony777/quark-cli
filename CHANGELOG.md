@@ -54,6 +54,13 @@
 - **发版准备**（**本批不发布**）：版本号 `0.1.0` → **`0.2.0`**；
   `package.json` 去掉 `private: true`；`files` 字段确认只含
   `bin/`、`lib/`、`scripts/check-evidence.js`（**不含** `skills/` 与任何 `.secrets`）。
+  skill zip 重打包，sha256 记入 docs/evidence/。
+- ⚠️ **发现一个发布阻塞项（未擅自处理）**：npm 上 `quark-cli` 这个**包名已被别人占用**
+  （现存版本 1.0.0–1.0.7，是个 React 组件生成器，与本项目无关）⇒ `npm publish` 会以
+  **E403 失败**。可选：① 换名（如 `@<scope>/quark-cli` 或 `quark-pan-cli`）；
+  ② 确认该名字归属自己的 npm 账号。
+  ⚠️ 换名会连带影响 bin 名、README 安装指引与 skill 文档 ⇒ **留给你拍板，本批没擅自改名**。
+  该检查已固化进 `scripts/evidence/release-prep-0.2.0.mjs`（发布前自动复查）。
 - **清掉本机绝对路径**：仓里 **39 个跟踪文件**含本机绝对路径（含 JS 字符串里的转义形态）
   ⇒ **全部清零**。区分处理：
   - **真实逻辑**（脚本里的 `REPO`/`MAIN`/`EV`/`DIR`/`OUT` 常量）⇒ 改成

@@ -1,5 +1,5 @@
 # 发版准备自检（0.2.0）
-# capture_time_utc: 2026-12-04T04:44:37.761Z
+# capture_time_utc: 2026-12-04T04:48:53.235Z
 # node: v24.20.0  platform: win32
 #
 # ⚠️ 本次**只取证**：不 npm publish、不打 tag、不建 release。
@@ -14,37 +14,37 @@
 
 ## ② npm pack --dry-run 产物清单
   filename      : quark-cli-0.2.0.tgz
-  size          : 201508 B（压缩后）
-  unpackedSize  : 641347 B（解包后）
-  shasum        : ee04ddfd3956fb400e2f0e1122b8a4a42f5b7b74
-  integrity     : sha512-DuS4y6t7jbd1YEVBbBgw35tmxaBLD4RjUgaXP8IHBKXycStSEyH4g9mMu3i6uo+0DAzk7EctCf4xkrzxuGbavg==
+  size          : 201668 B（压缩后）
+  unpackedSize  : 640980 B（解包后）
+  shasum        : 60c929d270560ad9cbf4d459a5a39d2247869e0a
+  integrity     : sha512-bDFjiZp9UqL0sPmfgCR1PqsCpQxJMwY/OYYY8N5+ETHNY0Ey+VcDUn7Y+9GZRiW56HFQvHhvL0tP0iGlqM4i7Q==
   total files   : 38
   ---
-     1084 B  LICENSE
-    36511 B  README.md
+     1063 B  LICENSE
+    36504 B  README.md
     83104 B  bin/quark.js
     20382 B  lib/api.js
      7780 B  lib/browser-download.js
     14262 B  lib/browser-login.js
     31322 B  lib/commands.js
     10061 B  lib/config.js
-     3202 B  lib/console.js
+     3109 B  lib/console.js
     33975 B  lib/content.js
-     7479 B  lib/copy.js
+     7671 B  lib/copy.js
     13668 B  lib/dedup.js
      8175 B  lib/doctor.js
     15248 B  lib/download.js
     14546 B  lib/error-codes.js
-     1191 B  lib/file-perm.js
+     1158 B  lib/file-perm.js
     12513 B  lib/files.js
-     2560 B  lib/flags.js
+     2489 B  lib/flags.js
     19794 B  lib/guard.js
-     8852 B  lib/http.js
+     8586 B  lib/http.js
     13379 B  lib/index-builder.js
     33395 B  lib/index-store.js
-     1110 B  lib/index.js
+     1067 B  lib/index.js
    102832 B  lib/mcp.js
-      764 B  lib/md5.js
+      739 B  lib/md5.js
     22360 B  lib/organize.js
      3304 B  lib/paths.js
      2972 B  lib/recycle.js
@@ -64,7 +64,15 @@
   [OK] 产物**不含** skills/ 、.secrets 、docs/ 、test/
        （files 字段 = ["bin/","lib/","scripts/check-evidence.js"]）
 
-## ④ skill zip（仓库资产，不随 npm 分发）
+## ④ npm 名字占用检查（发布前必查）
+  npm 包名 : quark-cli
+  占用状态 : TAKEN（名字已被占用） —— 最新版本 1.0.7；**本仓 0.2.0 尚未发布**
+  ⚠️ **发布前需处理**：包名已被占用，npm publish 会以 E403 失败。
+     可选：① 换名（如 @<scope>/quark-cli 或 quark-pan-cli）；
+           ② 确认该名字归属自己的 npm 账号。
+     ⚠️ 换名会连带影响 bin 名、README 安装指引与 skill 文档 —— 本批**未擅自改名**。
+
+## ⑤ skill zip（仓库资产，不随 npm 分发）
   path   : skills/quark-skill.zip
   bytes  : 23138
   sha256 : da332c444bffc485c1d93094d9ca17e0de7bf82e5adfb5cef3718410977d433b

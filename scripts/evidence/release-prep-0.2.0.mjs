@@ -101,7 +101,41 @@ if (!packMeta) {
 }
 log('');
 
-log('## ④ skill zip（仓库资产，不随 npm 分发）');
+log('## ④ npm 名字占用检查（发布前必查）');
+//
+// 为什么必须查：npm 的包名是**全局唯一**的。若名字已被别人占用，
+// `npm publish` 会以 E403 失败 —— 那是「发版准备」阶段就该发现、
+// 而不是发版当天才发现的问题。
+let nameStatus = 'unknown';
+try {
+  const res = await fetch('https://registry.npmjs.org/' + encodeURIComponent(pkg.name), {
+    headers: { accept: 'application/vnd.npm.install-v1+json' },
+  });
+  if (res.status === 404) {
+    nameStatus = 'available（名字未被占用）';
+  } else if (res.ok) {
+    const meta = await res.json();
+    const latest = meta['dist-tags'] && meta['dist-tags'].latest;
+    const ours = meta.versions && meta.versions['0.2.0'];
+    nameStatus = 'TAKEN（名字已被占用）'
+      + ' —— 最新版本 ' + (latest || '?')
+      + (ours ? '；本仓 0.2.0 已存在' : '；**本仓 0.2.0 尚未发布**');
+  } else {
+    nameStatus = '查询失败（HTTP ' + res.status + '）';
+  }
+} catch (e) {
+  nameStatus = '查询失败：' + String(e && e.message).slice(0, 120);
+}
+log('  npm 包名 : ' + pkg.name);
+log('  占用状态 : ' + nameStatus);
+if (/TAKEN/.test(nameStatus)) {
+  log('  ⚠️ **发布前需处理**：包名已被占用，npm publish 会以 E403 失败。');
+  log('     可选：① 换名（如 @<scope>/quark-cli 或 quark-pan-cli）；');
+  log('           ② 确认该名字归属自己的 npm 账号。');
+  log('     ⚠️ 换名会连带影响 bin 名、README 安装指引与 skill 文档 —— 本批**未擅自改名**。');
+}
+log('');
+log('## ⑤ skill zip（仓库资产，不随 npm 分发）');
 const zipPath = path.join(REPO, 'skills', 'quark-skill.zip');
 if (fs.existsSync(zipPath)) {
   const buf = fs.readFileSync(zipPath);
