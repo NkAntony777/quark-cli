@@ -1,0 +1,193 @@
+# 第 3 批核验收尾：5 个必修项的取证与修复记录
+
+capture_time_utc: 2026-12-04T03:12:00Z（本地 2026-12-04 11:12 CST）
+cli_version: 0.1.0（工作树 feat/batch3-index-mcp-content，本地提交，未发布）
+scope: 第 3 批独立核验（mvs_0e2c672e67624b949ef54c9ecfd11d28）在 bf38b5e 上提出的
+      1 个 P2 + 4 个 P3 必修项
+
+## 本文件的脱敏口径（逐条可核对）
+
+- **cookie**：只写**名字**，绝不写值。本文件不含任何 cookie 值。
+- **提取码 / 分享 token**：本轮**未使用**任何真实提取码或分享 token。
+- **本地路径**：写 `<local-path>`。
+- 测试夹具只用**合成** cookie（`synthetic-cookie`）与合成路径。
+
+---
+
+## 一、P2-1 · scoped `index build` 不得刷新全局新鲜度时钟
+
+### 问题（核验方复现）
+
+`lib/index-builder.js` 的 complete 分支**无条件**写 `META_INDEXED_AT`。
+于是 `index build <子目录>` 只扫了该子目录，却把**整库**标成 complete + fresh：
+
+- 一次只扫 1 个子目录的 scoped build 把 `meta.indexed_at` 从 1795660988196 刷成 1796352188203、
+  `index_state=complete`、`fresh=true`、`ageHours=0`，而 `/音乐`、`/root.txt` **根本没重扫**；
+- 在真实库上试：一次 3 文件的 scoped build 把 1908 行老索引的 `indexed_at` 全刷成"现在"。
+
+这与本批自己在 `lib/index-builder.js:11-18` 批评过的"749 小时老索引被刷成 0 小时"是**同一类假绿灯**，
+只是触发条件从"全失败"变成"子目录构建"。
+
+### 修法
+
+| 位置 | 改动 |
+|---|---|
+| `lib/index-builder.js:130-190` | 区分两种"不完整"：`scanIncomplete`（扫描本身不完整）与 `scoped`（扫描完整但**只覆盖子目录**）。**只有全量扫描（root === "/"）才刷新 `indexed_at`**；scoped 构建写 `index_state=partial` + `META_SCOPED_ROOT`/`META_SCOPED_AT`，对外 `status` 也是 `partial` |
+| `lib/index-store.js:57-68` | 新增 `META_SCOPED_ROOT` / `META_SCOPED_AT` 两个 meta 键 |
+| `lib/index-store.js:700-745` | `indexHealth()` 新增 `scoped` / `scopedRoot` / `scopedAt` 字段 |
+| `lib/index-store.js:770-800` | `healthNote()` 对 scoped **单独措辞**（"新鲜度不均匀"，不是"漏了文件"）—— 两者是不同的事 |
+| `bin/quark.js:1246-1290` | `index status` 输出 `scoped` / `scopedRoot`；`index build` 的文本输出讲清"只更新了这一部分" |
+
+⚠️ **scoped 构建对外报 `partial`、退出码非 0** —— 否则调用方会把"只更新了一部分"当成"全部更新完"。
+
+### 实测（真实账号，脚本 `_batch4_verify_p2_1_live.mjs`）
+
+```
+### ① 全量 build
+  status=complete scoped=false scannedFiles=89 indexed=89
+  indexed_at = 1796353853226
+  state=complete fresh=true ageHours=0
+
+### ② scoped build（只扫一个子目录）
+  扫的范围: /来自：云收藏
+  status=partial scoped=true scopedRoot=/来自：云收藏 scanIncomplete=false
+  indexed_at = 1796353853226  (scoped 前是 1796353853226)
+  => indexed_at **未被刷新** OK
+  state=partial fresh=false ageHours=0 scoped=true scopedRoot=/来自：云收藏
+  note: 索引的新鲜度**不均匀**：最近一次构建只扫了 /来自：云收藏（子目录），该范围外的条目仍是上次**全量**构建时的状态（整库新鲜度按那次算，未被刷新）。要整库新鲜请运行 quark index build（不带路径 = 全量）。
+
+### ③ 结论
+  OK P2-1 已修：scoped build 不再刷新全局时钟，也不再谎称 complete/fresh。
+```
+
+### 回归测试
+
+`test/batch4-fixes.test.js` 4 条：
+
+1. scoped build 后 `indexed_at` **逐毫秒不变**、`state=partial`、`fresh=false`、`scopedRoot` 正确；
+2. 把 meta 拨到 3 天前后再做 scoped build ⇒ `ageHours` 仍 > 70（**行级 upsert 不得刷新整库时钟**）；
+3. 全量构建会**清掉** scoped 痕迹并刷新新鲜度；
+4. CLI 层：scoped build 的 `status=partial`、`scoped=true`、**退出码非 0**。
+
+---
+
+## 二、P3-1 · `indexPath` 泄漏本地绝对路径
+
+`index status/build/prune --json` 此前吐出
+`"indexPath": "D:\\coding\\…\\.secrets\\index\\cdp-probe.db"`（含盘符与用户名）。
+
+**修**：`lib/sanitize.js` 的 `ENVELOPE_LOCAL_PATH_KEYS` 加入 `indexPath`（键名只用于"索引库在哪"这类布局信息，
+不会误伤网盘路径 —— 网盘路径的键名是 `path`，不在名单里）。
+
+**回归测试**：2 条 —— 单元断言 `redactEnvelopePaths` 把 `indexPath` 脱敏而 `path` 不变；
+CLI 断言 `index status --json` 的**整个信封**里没有盘符实路径。
+
+---
+
+## 三、P3-2 · MCP 工具描述与实现相反
+
+`lib/mcp.js` 原先写"建立**本地全文索引**"、"查看本地全文索引"、"检索网盘**内容**…正文片段" ——
+而实现是**文件名级**、`ask` **搜不到正文**。MCP 描述是**直接给 Agent 看的**，会直接误导 Agent 规划。
+
+**修**（不只是改文案，而是**从根上消掉两处口径**）：
+
+| 位置 | 改动 |
+|---|---|
+| `lib/mcp.js:75-99` | 新增 `capabilityNote(commandName)` —— **从 `lib/commands.js` 的命令目录派生**能力口径（命令目录是唯一事实来源） |
+| `lib/mcp.js:341-420` | 三个工具（`quark_index_build`/`quark_index_status`/`quark_ask`）的描述改为与实现一致，并显式写明"**文件名级**"、"**搜不到正文**"、scoped 构建的影响 |
+
+**回归测试**：2 条 —— 断言三个描述里**不出现**"全文索引"/"正文片段"、**必须出现**"文件名级"与"搜不到正文"；
+断言 `mcp.js` require 了命令目录且用了 `capabilityNote`（防漂移复发），命令目录的 note 自身也自洽。
+
+---
+
+## 四、P3-3 · 证据文档引用了**未入库**的脚本
+
+`docs/evidence/2026-12-04T01-55-00Z_batch3_content_endpoints.txt` 原引用
+两个一次性处置脚本（移动内嵌凭据的文件 / 扫描 `.tmp` 残留），但它们**从未入库**
+（git 全历史 0 命中、全盘 0 命中）⇒ **取证不可复现**。
+
+**修**：
+
+1. 新增**通用、可入库、可复现**的 `scripts/evidence/scan-local-secrets.cjs`
+   —— 扫任意目录里内嵌凭据的文件，**只报文件名与命中计数，一个值都不打印**；
+2. 证据文档的复现脚本表改指向它，并加一段**口径订正**说明那两个一次性脚本未入库。
+
+**实测**（扫主仓两个目录，验证脚本可用）：
+
+```
+## <repo>\.tmp
+  扫描 0 个文件，命中 0 个
+## <repo>\.secrets
+  [命中] config.json  {"cookie 赋值":8}
+  [命中] web-cookie.txt  {"cookie 赋值":8}
+  扫描 1092 个文件，命中 2 个
+
+=== 结论 ===
+  扫描文件 424 个，含凭据形态的文件 2 个
+  WARN: 命中**不等于泄漏**（测试夹具里的合成码会命中）—— 但每个都要人工确认；真凭据请移到配置目录并收紧 ACL。
+```
+
+⇒ 命中的两个文件正是 CLI **自己的登录态存储位置**（本就在配置目录、已收紧 ACL、不入库），属预期。
+
+**回归测试**：2 条 —— 扫描器已入库；**证据文档里引用的每个脚本都必须已入库**
+（扫描 `docs/evidence/*.txt` 里所有 `_batch3_*` 引用，逐个比对 `scripts/evidence/` 的实际文件）。
+
+---
+
+## 五、P3-4 · 文档命令计数不自洽
+
+README 说"34 = 18 + 16"、gap 文档说"34 = 21 + 13"，**两份互相矛盾**，且谁都不是现算的。
+
+**修**：新增 `scripts/count-commands.cjs` —— **现算**两边的命令清单与重叠关系
+（quark 侧取命令目录，bdp 侧取 `cmds.<name> =`），并做**等式自检**。
+
+**现算结果**：
+
+```
+=== 命令计数（现算，2026-12-04）===
+  bdp 顶层命令总数        : 41
+  quark-cli 命令总数      : 34
+  ├ 同名且能力对齐        : 31
+  ├ 同名但夸克明确不支持  : 2  (cp, offline)
+  └ quark-cli 独有        : 1  (verify)
+  bdp 独有                : 8  (群聊专有 7 + 其他 1)
+
+  自检: 31 + 2 + 1 = 34  (应等于 34)
+  OK 口径自洽
+```
+
+**口径要点**：**同名 ≠ 同义** —— `cp`/`offline` 在 bdp 里是真能力，在夸克侧是**明确不支持**（errno=16），
+所以单列一类，不混进"已对齐"。README 与 gap 文档现在引用同一套数字与同一个脚本。
+
+**回归测试**：2 条 —— 计数脚本的等式自洽（31 + 2 + 1 = 34）且分类正确；
+两份文档都引用现算脚本、都不再出现旧的矛盾数字。
+
+---
+
+## 六、P3-5 · 专用 Chrome（9528）口径
+
+核验方实测：专用 Chrome 当时**没在运行**（正常退出、非崩溃 —— 全仓无 taskkill / process.kill / Browser.close）。
+**这条不需要改代码**，但文档要把口径写清。
+
+**修**：README 与 `skills/quark/reference/authentication.md` 各加一张表，讲清：
+
+- 专用 Chrome 是什么（独立 profile，落 D 盘，端口 9528，`.secrets\web-profile`）；
+- 里面存着**网页版登录会话**（下载直链的鉴权回调只认它）；
+- **需不需要一直开着**（需要：① 直链下载会退到"浏览器腿"并尝试自起；② 续会话要用它）；
+- **CLI 会不会关掉它**（不会 —— 复用时只读 CDP，**不关闭那个实例**）；
+- **怎么续会话**（手动用同一 profile 拉起 → `quark login --cdp --port 9528`）；
+- **不要删** `.secrets\web-profile` / `.secrets\config.json` / `.secrets\web-cookie.txt`（本机状态，不入库）。
+
+**回归测试**：1 条 —— README 必须提到 9528 / web-profile / `login --cdp --port 9528` / "不关闭那个实例"。
+
+---
+
+## 七、复现脚本
+
+| 脚本 | 作用 |
+|---|---|
+| `_batch4_verify_p2_1_live.mjs` | **P2-1 真实账号验证**（scoped build 不刷新全局时钟） |
+| `_batch4_cli_scoped_probe.cjs` | CLI 层 scoped build 的输出诊断（**用异步 spawn** —— `spawnSync` 会阻塞假服务器的事件循环） |
+| `scan-local-secrets.cjs`（`scripts/evidence/`） | **通用**：扫任意目录里内嵌凭据的文件（只计数） |
+| `count-commands.cjs`（`scripts/`） | **现算**命令计数与重叠关系（对外数字的唯一来源） |

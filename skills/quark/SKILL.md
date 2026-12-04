@@ -108,6 +108,9 @@ quark ask "关键词" [--limit N]  # 检索本地索引（按文件名与路径�
 - 新鲜度 **7 天**；`index status` / `ask` / `doctor` **三处走同一个判定**。
 - 状态分五档，**"没得查"与"查了没有"必须分开**：
   `complete`（新鲜）/ `partial`（不完整）/ `stale`（过期，**结果照给**但带 note）/ `empty`（建过但空）/ `missing`（没建过）。
+- ⚠️ **`index build <路径>` 是 scoped 构建**：只扫该子目录 ⇒
+  **整库新鲜度不会被刷新**（`index status` 报 `state=partial` + `scoped=true`，退出码非 0）。
+  要整库新鲜请**不带路径**跑 `index build`（= 全量）。
 
 ### 内容整理
 

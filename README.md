@@ -60,6 +60,26 @@ node <repo>\bin\quark.js login --qr
 仓库里的 `.tmp/cdp-capture.js`（抓取并写 `web-cookie.txt`）与 `.tmp/cdp-cookie-names.js`（只打印 cookie 名）是可复用脚本；
 `.secrets/web-profile` 就是这样一份**已登录**的专用 Chrome（调试端口 9528，CLI 的浏览器腿会复用它）。
 
+**专用 Chrome 的运行口径（重要，2026-12-04 第 3 批核验 P3-5 补充）**：
+
+| 项 | 口径 |
+|---|---|
+| 是什么 | 一份**独立 profile** 的 Chrome（`--user-data-dir=.secrets\web-profile`），
+**落 D 盘**，与��平时用的浏览器互不干扰 |
+| 端口 | **9528**（可用 `QUARK_CDP_PORT` 改） |
+| 里面存着什么 | **网页版登录会话**（`__pus` + `__puus`）—— 下载直链的鉴权回调只认它 |
+| 需不需要一直开着 | **需要**。它没在运行时：
+① 直链下载会退到"浏览器腿"并尝试**自行拉起**一个（慢，且可能撞上风控）；
+② 续会话要用它 —— 重启后用 `quark login --cdp --port 9528` 从它读回会话 |
+| CLI 会不会关掉它 | **不会**。复用时**只读**（CDP `Network.getAllCookies`），**不关闭那个实例** |
+| 怎么续会话 | 手动用同一个 profile 拉起它（带 `--remote-debugging-port=9528 --user-data-dir=.secrets\web-profile`），
+再跑 `quark login --cdp --port 9528` —— profile 还在磁盘上，会话通常仍在 |
+| profile 丢了怎么办 | 重新用方式 B 登录一次（profile 是本机状态，不入库） |
+
+> ⚠️ **不要删 `.secrets\web-profile`** —— 它是网页版会话的载体，删了就得重新登录。
+> 同理 **`.secrets\config.json` / `.secrets\web-cookie.txt` 是 CLI 登录态，也不要删**。
+> 这三项**只在本机、不入库**（已在 `.gitignore` 里）。
+
 **方式 C · 手动复制 Cookie（通用兜底）**
 
 1. 用 Chrome/Edge 打开 <https://pan.quark.cn/> 并登录；
@@ -133,10 +153,19 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 > 命令目录（`lib/commands.js`）是**唯一事实来源**：分发、`--help`、`help <cmd>` 读同一份，
 > 不会再出现"帮助里写了、代码里没有"的选项。
 
-当前共 **34** 条命令（与 bdp 同名同义的 **18** 条 + 本 CLI 独有的 **16** 条：
-`verify`、`index`、`ask`、`cat`、`head`、`tail`、`grep`、`peek`、`preview`、
-`organize`、`dedup`、`serve`、`recycle`、`share`、`quota`、`du`），
-逐条对照见 [`docs/gap-vs-bdp.md`](docs/gap-vs-bdp.md)。
+当前共 **34** 条命令。按**命令名**与 bdp 对照（现算，`node scripts/count-commands.cjs`）：
+
+| 类别 | 数 | 说明 |
+|---|---|---|
+| 与 bdp **同名且能力对齐** | **31** | 含 `index`/`ask`/`preview` 等第 3 批新增项 |
+| 同名但夸克侧**明确不支持** | **2** | `cp`、`offline`（`errno=16`，见下） |
+| **本 CLI 独有** | **1** | `verify`（把本地已下载文件与网盘元数据逐项比对） |
+
+> 31 + 2 + 1 = 34 ✅（自检脚本会验这个等式）
+>
+> ⚠️ `index`/`ask` 与 bdp **同名但能力面不同**：bdp 的索引是**正文级**（逐文件下载抽文本），
+> 本 CLI 是**文件名级**（**不下载正文**）—— 用户在本批明确拍板"索引做文件名级"。
+> 逐条对照见 [`docs/gap-vs-bdp.md`](docs/gap-vs-bdp.md)。
 
 ## 输出信封
 
@@ -309,6 +338,9 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 - **索引新鲜度 7 天，且判定只有一处**：`index status` / `ask` / `doctor` 都走 `lib/index-store.js` 的
   `indexHealth()`。**残缺构建不刷新新鲜度**，全失败构建**什么都不写** ——
   否则"749 小时没更新的老索引"会被一次失败构建刷成"0 小时"。
+- **`index build <路径>` 是 scoped 构建**：只扫该子目录 ⇒ **整库新鲜度不会被刷新**
+  （`index status` 报 `state=partial` + `scoped=true`，退出码非 0）。
+  要整库新鲜请**不带路径**跑 `index build`（= 全量）。
 - **`preview` 不承诺抽 PDF 文字层**：夸克的服务端预览给的是**页面渲染信息**（页数、页面图）；
   该 PDF 的 `avg_text_length=0`（扫描件、无文本层）⇒ 需要文字请 `quark get` 后本地 OCR。
 - **`preview` 读不了 Office 正文**：夸克只给 WPS 在线预览（HTML 预览器 + 一次性 token），

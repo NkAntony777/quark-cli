@@ -47,6 +47,22 @@ quark login --cdp --port 9528
 
 **只读**抓取，**不关闭**那个实例（网页会话在里面）。
 
+### 专用 Chrome 的运行口径（重要）
+
+| 项 | 口径 |
+|:-----|:-----|
+| 是什么 | 一份**独立 profile** 的 Chrome（`--user-data-dir=.secrets\web-profile`），**落 D 盘**，与用户平时的浏览器互不干扰 |
+| 端口 | **9528**（可用 `QUARK_CDP_PORT` 改） |
+| 里面存着什么 | **网页版登录会话**（`__pus` + `__puus`）—— 下载直链的鉴权回调只认它 |
+| 需不需要一直开着 | **需要**。它没在运行时：① 直链下载会退到"浏览器腿"并尝试**自行拉起**一个（慢，且可能撞上风控）；② 续会话要用它 |
+| CLI 会不会关掉它 | **不会**。复用时**只读**（CDP `Network.getAllCookies`），**不关闭那个实例** |
+| 怎么续会话 | 手动用同一个 profile 拉起它（`--remote-debugging-port=9528 --user-data-dir=.secrets\web-profile`），再跑 `quark login --cdp --port 9528` —— profile 还在磁盘上，会话通常仍在 |
+| profile 丢了怎么办 | 重新用方式 B 登录一次（profile 是本机状态，不入库） |
+
+> ⚠️ **不要删 `.secrets\web-profile`** —— 它是网页版会话的载体，删了就得重新登录。
+> 同理 **`.secrets\config.json` / `.secrets\web-cookie.txt` 是 CLI 登录态，也不要删**。
+> 这三项**只在本机、不入库**。
+
 ## 配置文件位置
 
 - 默认：`%USERPROFILE%\.quark-cli\config.json`

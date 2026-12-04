@@ -227,5 +227,12 @@ FTS5 的**版本下限**沿用 bdp 的实测清单（见 `lib/index-store.js` �
 | `_batch3_count_encryption.cjs` | `window.encryption` 命中计数（P3e 订正） |
 | `_batch3_verify_p1.cjs` | P1：正则护栏是否真的接进命令路径 |
 | `_batch3_verify_p2.cjs` | P2a/b/c：路径脱敏 / 正文标记 / 写盘护栏 |
-| `_batch3_relocate_forbidden.ps1` | P3g：把明文凭据文件移出仓库目录并收紧 ACL |
-| `_batch3_scan_leftover_secrets.cjs` | P3g：扫 .tmp 里残留的内嵌凭据（只计数） |
+| `scan-local-secrets.cjs`（**通用、可入库**） | 扫任意目录里**内嵌凭据**的文件（只报文件名与命中计数，不打印值）。P3g 的发现即用它复现：扫 `.tmp` 与 `.secrets` 时命中 `config.json` / `web-cookie.txt`（**这两个是 CLI 自己的登录态存储位置**，本就在配置目录里、已收紧 ACL、不入库） |
+
+> ⚠️ **口径订正（P3-3，2026-12-04 第 3 批核验）**：
+> 本表原引用两个**一次性处置脚本**（把内嵌凭据的文件移出仓库目录 / 扫描 `.tmp` 残留），
+> 但它们**从未入库**（git 全历史 0 命中）⇒ **取证不可复现**。
+> ⇒ 已改为上面那个**通用、可入库、可复现**的 `scan-local-secrets.cjs`，
+> 并把当时的处置动作（P3g：把内嵌凭据的文件移出仓库目录并收紧 ACL）如实写在这里 ——
+> **那两个一次性脚本未入库**（当时是临时处置脚本，且其目标文件已被授权清理）。
+> 核验方若要复现 P3g 的**发现**，跑 `node scripts/evidence/scan-local-secrets.cjs <目录>` 即可。

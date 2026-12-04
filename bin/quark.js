@@ -1250,6 +1250,9 @@ async function cmdIndex(args, ctx) {
         fresh: h0.fresh,
         stale: h0.stale,
         partial: h0.partial,
+        // scoped 构建痕迹（只扫了子目录 ⇒ 整库新鲜度不均匀）
+        scoped: h0.scoped,
+        scopedRoot: h0.scopedRoot,
         builtAt: h0.builtAt,
         ageHours: h0.ageHours,
         maxAgeHours: Math.round(h0.maxAgeMs / 3600000),
@@ -1262,6 +1265,7 @@ async function cmdIndex(args, ctx) {
           console.log("类型:     " + r.level);
           if (r.builtAt) console.log("构建于:   " + r.ageHours + " 小时前（上限 " + r.maxAgeHours + " 小时）");
           console.log("索引库:   " + r.indexPath);
+          if (r.scoped) console.log("最近构建: 只扫了 " + r.scopedRoot + "（子目录）⇒ 整库新鲜度不均匀");
           if (r.note) console.log("注意:     " + r.note);
         },
       }));
@@ -1303,9 +1307,16 @@ async function cmdIndex(args, ctx) {
         console.log("  扫到 " + r.scannedFiles + " 个文件 / " + r.scannedDirs + " 个目录（失败 " + r.failedDirs + " 个）");
         console.log("  写入 " + r.indexed + " 条，跳过 " + r.skipped + " 条（未变化）");
         console.log("  索引库: " + r.indexPath);
-        if (r.status === "partial") console.log("  ⚠️ 部分目录扫描失败 ⇒ 索引**不完整**（不等于 complete）");
+        if (r.scoped) {
+          console.log("  ⚠️ 本次是 **scoped 构建**（只扫了 " + r.scopedRoot + "）");
+          console.log("     ⇒ 只更新了这一部分；**整库新鲜度未被刷新**（仍按上次全量构建算）");
+          console.log("     要整库新鲜请不带路径运行：quark index build");
+        }
+        if (r.scanIncomplete) console.log("  ⚠️ 部分目录扫描失败 ⇒ 索引**不完整**（不等于 complete）");
       },
     }));
+    // scoped 构建与扫描不完整的对外状态都是 partial（整库不是本次的完整产物）⇒ 退出码非 0，
+    // 免得调用方把"只更新了一部分"当成"全部更新完"。
     return result.status === "partial" ? 1 : 0;
   }
 

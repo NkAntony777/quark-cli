@@ -7,31 +7,40 @@
 > 计数可复算：bdp 侧从 `baiduwangpan-cli/bin/bdp.js` 的 `^cmds.<name> =` 去重抽取（41 条）；
 > quark-cli 侧从本仓 `bin/quark.js` 的命令分发抽取（9 条）。分类覆盖 41/41、无重复。
 
-## 计数（现算，2026-12-04，第 3 批落地后重算）
+## 计数（**现算**，2026-12-04 第 3 批核验后重算）
+
+> 口径**按命令名**对齐（Agent 能直接对照的东西）。
+> 现算脚本：`node scripts/count-commands.cjs` —— README 与本表引用的都是它跑出来的数，
+> **不沿用旧值**（此前 README 说 18+16、本表说 21+13，互相矛盾且都不是现算）。
 
 | 项 | 数 |
 |---|---|
 | bdp 顶层命令（`bin/bdp.js` 的 `cmds.*` 去重计数） | **41** |
 | quark-cli 命令（本仓 `lib/commands.js` 命令目录） | **34**（初始 9 → P1 +4 → P2 +4 → P3 +2 → 第 1+2 批 +4 → 第 3 批 +11） |
-| 其中与 bdp 同名同义、已对齐 | **21**（初始 8 → P1 +4 → P2 +4 → P3 +2 → 第 1+2 批 +3） |
-| quark-cli 独有（bdp 无等价物） | **13**（`verify`、`index`、`ask`、`cat`、`head`、`tail`、`grep`、`peek`、`preview`、`organize`、`dedup`、`serve` + 第 1+2 批的 `recycle`/`share` 子动作） |
-| 百度群聊专有（夸克无对应能力，N/A） | **7** |
-| 夸克侧**待补齐** | **2**（初始 26 → P1 补 4 → P2 补 4 → P3 补 2 → 第 1+2 批补 3 → 第 3 批补 11） |
-| **夸克侧无对应接口 / 明确不支持**（不是差距，是后端没有） | **6**（`cp`、`offline`、`recycle clear/restore`、`put` 目录递归、`share/password` 的自定义码、**`preview` 读 Office 正文**） |
+| ├ 与 bdp **同名且能力对齐** | **31** |
+| ├ 同名但夸克侧**明确不支持**（errno=16） | **2**（`cp`、`offline`） |
+| └ **quark-cli 独有**（bdp 无同名命令） | **1**（`verify`） |
+| bdp 独有（夸克无对应能力，N/A） | **8**（群聊专有 7 + `shared` 1） |
+| **夸克侧无对应接口 / 明确不支持**（不是差距，是后端没有） | **6**（`cp`、`offline`、回收站清空/还原、`put` 目录递归、`share/password` 的自定义码、**`preview` 读 Office 正文**） |
 
+> **自检**：31 + 2 + 1 = 34 ✅（`count-commands.cjs` 会验这个等式，不自洽就退出码非 0）
+>
 > 计数口径：quark-cli 侧从 `lib/commands.js` 的命令目录取（**唯一事实来源**，
 > 分发、`--help`、`help <cmd>` 都读它），不再从 `bin/quark.js` 的 switch 里数 ——
 > 后者会漏掉子动作（如 `share` 下的 set/cancel/list）。
 >
-> ⚠️ **"quark-cli 独有"里 `index`/`ask` 与 bdp 同名但**能力面不同**：bdp 的索引是**正文级**
+> ⚠️ **`index`/`ask`/`preview` 与 bdp 同名但能力面不同**：bdp 的索引是**正文级**
 > （要逐文件下载抽文本），本 CLI 的索引是**文件名级**（**不下载正文**）——
-> 用户在本批明确拍板"索引做文件名级"。详见下表 G 组。
+> 用户在本批明确拍板"索引做文件名级"。详见下表 G / B 组。
+>
+> ⚠️ **同名 ≠ 同义**：`cp`/`offline` 在 bdp 里是真能力，在夸克侧是**明确不支持**（errno=16），
+> 所以单列一类，不混进"已对齐"。
 
 > 计数口径：quark-cli 侧从 `lib/commands.js` 的命令目录取（**唯一事实来源**，
 > 分发、`--help`、`help <cmd>` 都读它），不再从 `bin/quark.js` 的 switch 里数 ——
 > 后者会漏掉子动作（如 `share` 下的 set/cancel/list）。
 
-## 一、已对齐（8）
+## 一、已对齐（**同名且能力对齐共 31 条**；下表逐条列出 19 条，其余按能力族见 B / F / G / I 组）
 
 | bdp | quark-cli | 备注 |
 |---|---|---|
@@ -54,13 +63,16 @@
 | `quota` | `quota` | **P3 已补齐**：顶层 `total/used/free/ratio/username`（+ `memberType`）。⚠️ 夸克不返回昵称，`username` 恒为空 |
 | `du` | `du [path] [--depth N] [--top N]` | **P3 已补齐**：递归统计各文件 size 之和（**不是**磁盘占用）；`--top` 返回最大的 N 个子目录 |
 
-## 二、quark-cli 独有（1）
+## 二、quark-cli 独有（**1 条** —— bdp 里**没有同名命令**）
 
 | 命令 | 为什么有 |
 |---|---|
 | `verify <本地文件> [--path <网盘路径>]` | 把已下载文件与网盘权威元数据（size + md5）逐项比对，给出 `verified` / `md5Match` / `md5Obfuscated` / 文件头。bdp 没有等价命令 |
 
-## 三、夸克侧待补齐（26）——按能力族分组
+## 三、按能力族看（**原「待补齐 26 条」是第 3 批之前的状态；第 3 批已补齐 11 条，现存 2 条**）
+>
+> 现存 2 条 = `preview` 读 **Office 正文**（errno=16，见 B 组）与 `index`/**`ask` 的能力面差异**
+> （bdp 是正文级索引，本 CLI 是文件名级 —— 用户在本批明确拍板，见 G 组）。
 
 ### A. 写入类（6）：`put` `mkdir` `rm` `mv` `rename` `cp` —— 4 条已补齐，1 条待做，1 条无接口
 
@@ -148,9 +160,12 @@ du 遍历累加的字节数与 quota 的 `used` **逐字节相等**（两条独�
 |---|---|
 | 与网盘无关；bdp 已提供 stdio/HTTP 两种模式 | ✅ 已实现：`quark serve` **stdio 与 HTTP 同时提供**（HTTP：`POST /mcp` + `GET /health`；**只认 `Authorization: Bearer`**；令牌文件 **0600**（Windows 补 icacls），**令牌本体绝不回显**；默认只绑 `127.0.0.1`；跨源需 `QUARK_MCP_ALLOWED_ORIGINS` 白名单）。**31 个工具**，清单**只含夸克真实支持的能力** —— **不含** `offline`/`cp` |
 
-## 四、百度群聊专有（7，夸克无对应，N/A）
+## 四、bdp 独有（**8 条**，夸克无对应，N/A）
+>
+> 7 条群聊专有 + `shared`（个人版「共享给我的文件夹」）—— 夸克侧没有这套文件体系。
 
-`groups` `gshares` `gls` `gtree` `gsearch` `gdownload` `cache`
+`groups` `gshares` `gls` `gtree` `gsearch` `gdownload` `cache`（群聊专有 7 条）
+`shared`（个人版「共享给我的文件夹」）
 
 夸克没有群聊文件体系，这些**不应算作差距**。
 

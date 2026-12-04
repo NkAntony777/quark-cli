@@ -4,6 +4,42 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 第 3 批核验收尾 · 5 个必修项（2026-12-04 11:12 CST，未发布）
+
+> 独立核验（mvs_0e2c672e67624b949ef54c9ecfd11d28）在 bf38b5e 上的结论是"带保留通过"，
+> 提出 1 个 P2 + 4 个 P3。本节逐条记录修法与回归测试。
+
+- **P2-1 · scoped `index build` 会刷新全局新鲜度时钟（又一处假绿灯）**：
+  `lib/index-builder.js` 的 complete 分支**无条件**写 `META_INDEXED_AT` ——
+  `index build <子目录>` 只扫了该子目录，却把**整库**标成 complete + fresh。
+  核验方实测：一次 3 文件的 scoped build 把 1908 行老索引的 `indexed_at` 全刷成"现在"，
+  而未被重扫的条目**根本没动**。
+  **已修**：**只有全量扫描（root === "/"）才刷新 `indexed_at`**；scoped 构建走 partial 语义
+  （新增 `META_SCOPED_ROOT`/`META_SCOPED_AT` 记录"这次扫了哪个范围"），
+  对外 `status=partial`、**退出码非 0**，`indexHealth()` 如实报 `scoped=true`。
+  真实账号实测：scoped build 后 `indexed_at` **逐毫秒不变**、`state=partial`、`fresh=false`。
+- **P3-1 · `index status/build/prune --json` 泄漏本地绝对路径**：
+  `indexPath` 不在脱敏白名单里（此前只有 `file`）。**已修**：加入 `ENVELOPE_LOCAL_PATH_KEYS`。
+- **P3-2 · MCP 工具描述与实现相反**（说"全文索引"、"检索网盘内容…正文片段"，实际是文件名级）：
+  MCP 描述是**直接给 Agent 看的**，会误导 Agent 规划。
+  **已修**：三个索引/问答工具的描述改为与实现一致，并显式写明"文件名级"、"搜不到正文"、
+  scoped 构建的影响；**新增 `capabilityNote()` 从 `lib/commands.js` 的命令目录派生**能力口径 ——
+  从根上消掉"CLI 说明"与"MCP 描述"两处各写一份的漂移。
+- **P3-3 · 证据文档引用了未入库的脚本**（取证不可复现）：
+  **已修**：新增**通用、可入库、可复现**的 `scripts/evidence/scan-local-secrets.cjs`
+  （扫任意目录里内嵌凭据的文件，只报计数不打印值），证据文档改指向它并加口径订正段。
+- **P3-4 · 文档命令计数不自洽**（README 18+16 vs gap 21+13，且都不是现算）：
+  **已修**：新增 `scripts/count-commands.cjs` **现算**并做等式自检 ——
+  **34 = 31 同名对齐 + 2 同名但明确不支持（cp/offline）+ 1 独有（verify）**；
+  bdp 独有 8 条（群聊专有 7 + `shared`）。README 与 gap 文档改用同一套数字。
+  ⚠️ 口径要点：**同名 ≠ 同义** —— `cp`/`offline` 在 bdp 是真能力，夸克侧是 errno=16。
+- **P3-5 · 专用 Chrome（9528）口径**：**不改代码**，README 与 skill 的认证文档各加一张表 ——
+  profile 落 D 盘、端口 9528、存的是网页版登录会话、**需不需要一直开着**、
+  **CLI 不关闭那个实例**、**怎么续会话**（`login --cdp --port 9528`）、哪些文件不能删。
+
+> 回归测试：新增 `test/batch4-fixes.test.js`（**13 条**），覆盖上述 5 项。
+> 证据：`docs/evidence/2026-12-04T03-12-00Z_batch4_audit_fixes.txt`。
+
 ## 第 3 批 · 本地索引 + MCP + 内容级能力 + Skill 包（2026-12-04 10:10 CST，未发布）
 
 ### 新增
