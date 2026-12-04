@@ -1,7 +1,7 @@
 ---
 name: quark
-description: 夸克网盘 CLI 操作技能 — 基于 quark-cli (quark) 命令，支持网盘内浏览/检索/免下载读取内容/上传下载/分享转存/内容整理/本地索引/问答/MCP 接入。当用户要求查看、搜索、读取、上传、下载、整理夸克网盘文件，或在网盘文件名里检索时使用。
-version: 0.1.0
+description: 夸克网盘 CLI 操作技能 — 基于 quark-netdisk-cli (quark) 命令，支持网盘内浏览/检索/免下载读取内容/上传下载/分享转存/内容整理/本地索引/问答/MCP 接入。当用户要求查看、搜索、读取、上传、下载、整理夸克网盘文件，或在网盘文件名里检索时使用。
+version: 0.2.0
 authors:
   - Antony
 credentials:
@@ -13,7 +13,7 @@ credentials:
 
 ## Overview
 
-本技能封装了 `quark-cli`（全局命令 `quark`）—— 夸克网盘的命令行执行端。
+本技能封装了 `quark-netdisk-cli`（全局命令 `quark`）—— 夸克网盘的命令行执行端。
 通过统一的 `quark` 命令，Agent 可以：
 
 - **网盘内浏览**：列出任意目录、按文件名递归搜索
@@ -195,12 +195,18 @@ quark serve --http --port 8765     # 同时提供 HTTP
     非 0 退出码，且**不刷新索引的新鲜度** —— 否则"749 小时没更新的老索引"会被一次失败构建
     刷成"0 小时"。残缺构建标 `partial`。
 
+## 组合实现的能力（夸克无原生接口，由 CLI 层拼出等价能力）
+
+| 能力 | 机制 | 限制与代价 |
+|:-----|:-----|:----------|
+| `quark cp <src> <dstDir>` | 夸克 Web 端**没有复制接口**（bundle 检索 `file/copy` / `copy_file` **0 命中**）⇒ **组合实现**：`quark get` 下载到本机临时目录 → `quark put` 上传到目标目录 | ⚠️ **经本机磁盘中转**（大文件占用 ≈ 文件大小的本地磁盘，耗时 = 下载 + 上传；中转文件用完即删）；两端 md5 都是**混淆值**、跨端不可比 ⇒ **校验以 size 为准**；**只支持单文件**（目录源明确报错，不做部分复制的假成功）；`--yes` 闸门在任何网络请求之前 |
+| `quark put <本地目录>` | 夸克上传链只支持**单文件** ⇒ CLI 层遍历目录逐个上传，并按本地结构**自动创建远端子目录** | 输出里每个文件都带 `size` 与校验字段（`md5`/`localMd5`/`sha1`）；新建远端子目录有**索引延迟**（约 4 秒才出现在列表里），实现攥着 fid 往下传；目录里**任一**文件命中敏感名单 ⇒ **整体拒绝** |
+
 ## 明确不支持的能力（errno=16，不做假实现）
 
 | 能力 | 原因 | 替代路径 |
 |:-----|:-----|:---------|
 | `quark offline add` | 夸克离线端点要求**浏览器端加密体**（`X-U-Content-Encoding: wg` + `window.encryption`）。**两条路线均已实测证伪**：① 真实网页版登录会话的页面上下文里 `window.encryption` 既无静态定义也无运行期注入（document-start 陷阱 0 命中）；② bundle 里只有调用点、**0 个定义点**。服务端侧明文体与 wg 头都 401/31007 `decrypt_fail` | 夸克官方客户端 / App；或 `quark get` + `quark put` |
-| `quark cp` | 夸克 Web 端**没有复制接口**（bundle 检索 `file/copy` / `copy_file` **0 命中**） | `quark get` + `quark put` |
 | `quark recycle clear` / `restore` | 夸克只有回收站**列表**端点，没有清空/还原端点 | 手动在网页端处理 |
 | `quark preview` 读 **Office 正文**（docx/xlsx/pptx） | 夸克只给 **WPS 在线预览**（`preview_url` + 一次性 `access_token`），实测取回的是 WPS 预览器的 **HTML 页面**（57,600 字节）不是正文；该 token 属凭据、本 CLI 不落盘不回显 | `quark get` 下载后本地处理 |
 

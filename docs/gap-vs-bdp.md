@@ -5,7 +5,7 @@
 > **补齐范围由用户拍板**（本表只给依据与建议，不擅自开工）。
 >
 > 计数可复算：bdp 侧从 `baiduwangpan-cli/bin/bdp.js` 的 `^cmds.<name> =` 去重抽取（41 条）；
-> quark-cli 侧从本仓 `bin/quark.js` 的命令分发抽取（9 条）。分类覆盖 41/41、无重复。
+> quark-cli 侧从本仓 `lib/commands.js` 的**命令目录**抽取（**34 条**）。分类覆盖 41/41、无重复。
 
 ## 计数（**现算**，2026-12-04 第 3 批核验后重算）
 
@@ -40,11 +40,7 @@
 > （见下面 A 组的 `cp` 行）⇒ 计入"同名且能力对齐"，但**实现机制不同**，
 > 机制差异单列在第六节。
 
-> 计数口径：quark-cli 侧从 `lib/commands.js` 的命令目录取（**唯一事实来源**，
-> 分发、`--help`、`help <cmd>` 都读它），不再从 `bin/quark.js` 的 switch 里数 ——
-> 后者会漏掉子动作（如 `share` 下的 set/cancel/list）。
-
-## 一、已对齐（**同名且能力对齐共 31 条**；下表逐条列出 19 条，其余按能力族见 B / F / G / I 组）
+## 一、已对齐（**同名且能力对齐共 32 条**；下表逐条列出 19 条，其余按能力族见 B / F / G / I 组）
 
 | bdp | quark-cli | 备注 |
 |---|---|---|
@@ -128,7 +124,7 @@ du 遍历累加的字节数与 quota 的 `used` **逐字节相等**（两条独�
 
 | 夸克侧接口依据 | 状态 |
 |---|---|
-| `POST /1/clouddrive/offline/download/parse`、`/1/clouddrive/offline/download/submit`、`/1/clouddrive/offline/download/target_dir`（bundle 已见） | ❌ **实测不支持（errno=16）** —— **两条路线均已实测证伪**（第 5 批，2026-12-04）：<br>① **路线 A（页面上下文执行真 bundle）**：在**真实网页版登录会话**（pan.quark.cn，CDP 端口 9528）里，`window.encryption` **既无静态定义、也无运行期注入** —— 用 `Page.addScriptToEvaluateOnNewDocument` 在 document-start 装赋值陷阱，两个探针页面（`/list#/list/bt` 与分享页）**命中 0 次**；<br>② **路线 B（CLI 侧复刻算法）**：index/share/vendor 及各 chunk（4.6.9 与线上 4.6.11）里 `window.encryption` **只有调用点、0 个定义点**（`window.X=` / `defineProperty(window,"X")` / 顶层声明均为 0）；<br>③ **服务端侧**：明文体与带 wg 头的明文体共 4 次探测全部 **HTTP 401 / code 31007 / `decrypt_fail`**。<br>**⇒ 不做假实现**。替代路径：夸克官方客户端 / App；或 `quark get` + `quark put`。<br>证据：`docs/evidence/2026-12-04T01-51-21Z_offline_unsupported_evidence.txt`（服务端原始响应）+ `docs/evidence/2026-12-04T04-46-37Z_offline_encryption_probe.txt`（两条路线判定）。取证脚本 **已入库**：`scripts/evidence/probe-offline-encryption.mjs`（可复现） |
+| `POST /1/clouddrive/offline/download/parse`、`/1/clouddrive/offline/download/submit`、`/1/clouddrive/offline/download/target_dir`（bundle 已见） | ❌ **实测不支持（errno=16）** —— **两条路线均已实测证伪**（第 5 批，2026-12-04）：<br>① **路线 A（页面上下文执行真 bundle）**：在**真实网页版登录会话**（pan.quark.cn，CDP 端口 9528）里，`window.encryption` **既无静态定义、也无运行期注入** —— 用 `Page.addScriptToEvaluateOnNewDocument` 在 document-start 装赋值陷阱，两个探针页面（`/list#/list/bt` 与分享页）**命中 0 次**；<br>② **路线 B（CLI 侧复刻算法）**：index/share/vendor 及各 chunk（4.6.9 与线上 4.6.11）里 `window.encryption` **只有调用点、0 个定义点**（`window.X=` / `defineProperty(window,"X")` / 顶层声明均为 0）；<br>③ **服务端侧**：明文体与带 wg 头的明文体共 4 次探测全部 **HTTP 401 / code 31007 / `decrypt_fail`**。<br>**⇒ 不做假实现**。替代路径：夸克官方客户端 / App；或 `quark get` + `quark put`。<br>证据：`docs/evidence/2026-12-04T06-39-43Z_offline_encryption_probe.txt` —— **该文件自带服务端原始响应**（四次探测的 HTTP 401 / code 31007 / `decrypt_fail`）+ 两条路线的判定。取证脚本 **已入库**：`scripts/evidence/probe-offline-encryption.mjs`（可复现） |
 
 ### F. 内容整理（2）：`organize` `dedup` —— ✅ **第 3 批已落地**
 
@@ -173,8 +169,21 @@ du 遍历累加的字节数与 quota 的 `used` **逐字节相等**（两条独�
 
 夸克没有群聊文件体系，这些**不应算作差距**。
 
-## 六、逐条行为差异与**原因**（第 5 批补齐，2026-12-04）
 
+## 五、建议的补齐批次（P1 已落地，其余待用户拍板）
+| 批次 | 内容 | 理由 |
+|---|---|---|
+| **P1** ✅ | `share set`/`share cancel`/`share list` / `whoami` / `config` / `help <cmd>` | 接口**已实测**，几乎零风险，直接补齐「分享管理 + 诊断」面。**2026-12-04 已落地**：13 条命令、12 条对齐；证据 `2026-12-04T00-40-00Z_share_endpoints.txt` |
+| **P2** ✅ | `mkdir` `rm` `mv` `rename`（+`put` 见 P2b） | **2026-12-04 已落地**：17 条命令、16 条对齐。四个端点均**真实账号实测**过，证据 `2026-12-04T01-05-00Z_write_endpoints.txt`。`cp` 除外（夸克无接口） |
+| **P2b** ⏳ | `put`（上传） | 上传链四步（pre → OSS 直传 → auth → finish）本轮**未实测** ⇒ 不写进实现；待实测后单独做 |
+| **P3** ✅ | `quota` `du` | **2026-12-04 已落地**：纯读，`member`/`file/sort` 均已实测。证据 `2026-12-04T01-35-00Z_stats.txt` |
+| **P4** | `cat` `head` `tail` `grep` `peek` `preview` | 依赖「免下载读取」接口能否拿到内容，未实测，**风险最高** |
+| **P5** | `serve --mcp` | Agent 接入面；独立于网盘，可单独做 |
+| **P6** | `index` + `ask` | 本地索引，能力显著但工作量不小 |
+| **P7** | `organize` `dedup` | `dedup` 需先解决夸克 md5 混淆值的反混淆 |
+| **P8** | `offline add` | 需要实测离线接口 |
+
+## 六、逐条行为差异与**原因**（第 5 批补齐，2026-12-04）
 > 目标：把「**哪里不一样**」写成「**为什么不一样、调用方该怎么应对**」——
 > 让 Agent/人拿到 bdp 的直觉时，不会把夸克侧的机制差异误判成 CLI 的缺陷。
 > bdp 侧事实来自**同级仓** `baiduwangpan-cli` 的**只读**考察
@@ -283,21 +292,7 @@ du 遍历累加的字节数与 quota 的 `used` **逐字节相等**（两条独�
 | 索引粒度 | **正文级**（逐文件下载抽文本） | **文件名级**（**不下载正文** ⇒ 零正文流量） |
 | 凭据 | BDUSS/STOKEN（写 `~/.bdp/config.json`） | Cookie（写 `<配置目录>/config.json`；掩码输出） |
 
-## 五、建议的补齐批次（P1 已落地，其余待用户拍板）
-
-| 批次 | 内容 | 理由 |
-|---|---|---|
-| **P1** ✅ | `share set`/`share cancel`/`share list` / `whoami` / `config` / `help <cmd>` | 接口**已实测**，几乎零风险，直接补齐「分享管理 + 诊断」面。**2026-12-04 已落地**：13 条命令、12 条对齐；证据 `2026-12-04T00-40-00Z_share_endpoints.txt` |
-| **P2** ✅ | `mkdir` `rm` `mv` `rename`（+`put` 见 P2b） | **2026-12-04 已落地**：17 条命令、16 条对齐。四个端点均**真实账号实测**过，证据 `2026-12-04T01-05-00Z_write_endpoints.txt`。`cp` 除外（夸克无接口） |
-| **P2b** ⏳ | `put`（上传） | 上传链四步（pre → OSS 直传 → auth → finish）本轮**未实测** ⇒ 不写进实现；待实测后单独做 |
-| **P3** ✅ | `quota` `du` | **2026-12-04 已落地**：纯读，`member`/`file/sort` 均已实测。证据 `2026-12-04T01-35-00Z_stats.txt` |
-| **P4** | `cat` `head` `tail` `grep` `peek` `preview` | 依赖「免下载读取」接口能否拿到内容，未实测，**风险最高** |
-| **P5** | `serve --mcp` | Agent 接入面；独立于网盘，可单独做 |
-| **P6** | `index` + `ask` | 本地索引，能力显著但工作量不小 |
-| **P7** | `organize` `dedup` | `dedup` 需先解决夸克 md5 混淆值的反混淆 |
-| **P8** | `offline add` | 需要实测离线接口 |
-
-## 六、两条横切结论（影响上面的排序）
+### 6.9 两条横切结论（影响上面的排序）
 
 1. **下载能力被夸克侧会话体系卡住**：直链只认真实浏览器导航 + **网页版登录会话**；扫码(UOP)会话能过 API、过不了下载回调。
    ⇒ 补齐 `put`/`cat`/… 之前，先把「网页版登录态」这条路径在 CLI 里做顺（`quark login` 已能写 cookie，缺的是说明与默认）。

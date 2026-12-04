@@ -130,9 +130,9 @@ log('  npm 包名 : ' + pkg.name);
 log('  占用状态 : ' + nameStatus);
 if (/TAKEN/.test(nameStatus)) {
   log('  ⚠️ **发布前需处理**：包名已被占用，npm publish 会以 E403 失败。');
-  log('     可选：① 换名（如 @<scope>/quark-cli 或 quark-pan-cli）；');
+  log('     可选：① 换名（如 @<scope>/quark-netdisk-cli 或 quark-pan-cli）；');
   log('           ② 确认该名字归属自己的 npm 账号。');
-  log('     ⚠️ 换名会连带影响 bin 名、README 安装指引与 skill 文档 —— 本批**未擅自改名**。');
+  log('     ⚠️ 换名会连带影响 bin 名、README 安装指引与 skill 文档 —— 改名后需重跑本脚本。');
 }
 log('');
 log('## ⑤ skill zip（仓库资产，不随 npm 分发）');

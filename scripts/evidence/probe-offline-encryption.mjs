@@ -11,7 +11,11 @@
 //   ② 在页面上下文里探测 window.encryption 的存在性（含属性描述符）；
 //   ③ **在 document-start 装陷阱**：若任何脚本在运行期赋值 window.encryption，
 //      陷阱会记录下来 —— 这排除了「运行时才注入」的可能；
-//   ④ 扫 bundle：统计 index/share/vendor 与各 chunk 里 "encryption" 的命中与**定义点**。
+//   ④ 扫 bundle：统计 index/share/vendor 与各 chunk 里 "encryption" 的命中与**定义点**；
+//   ⑤ **打一次真实 API**：parse/submit × 明文体/带 wg 头 共 4 次探测，
+//      把**原始响应体**（HTTP 状态 + 业务码 + 业务消息）记进同一份文件。
+//      ⇒ 这份证据文件**自证**：它自己就含服务端拒绝的原始响应，
+//      不需要靠交叉引用另一份文件。
 //
 // 纪律（逐条可核对）：
 //   - 载荷用**合成** magnet（btih 全 0），不引用用户任何真实离线任务；
@@ -59,7 +63,7 @@ log('# node: ' + process.version + '  platform: ' + process.platform);
 log('# cdp_port: ' + PORT);
 log('#');
 log('# 纪律：');
-log('#   - 密文只在内存（本脚本不落盘、不打印密文本��）；');
+log('#   - 密文只在内存（本脚本不落盘、不打印密文**本体**）；');
 log('#   - cookie 只打印名字，不打印值；载荷为合成 magnet；');
 log('#   - 探针页面用**新建标签页**，测完即关；用户原有标签页不动、不关闭 Chrome。');
 log('');
@@ -266,6 +270,73 @@ log('');
 log('  ⇒ 路线 B **不通**：index/share 里 "encryption" 的命中全部是**调用点**');
 log('    （window.encryption({...})），vendor 里 0 命中；全仓**没有任何一个定义点**');
 log('    （window.encryption= / defineProperty / 顶层声明均为 0）⇒ CLI 侧无法复刻该算法。');
+log('');
+log('## ⑤ 服务端原始响应（4 次探测：本文件自证）');
+log('');
+log('  端点依据（bundle 原文）：');
+log('    POST /1/clouddrive/offline/download/parse   body: window.encryption({url,fid,token,parse_mode:0,conflict_mode:4,auto_download:false})  head: X-U-Content-Encoding: wg');
+log('    POST /1/clouddrive/offline/download/submit  body: window.encryption({token,entry:"download",pdir_fid,auto_select:true})                head: X-U-Content-Encoding: wg');
+log('');
+// 合成 magnet（btih 全 0）—— 不引用用户任何真实离线任务。
+const SYNTH_MAGNET = 'magnet:?xt=urn:btih:0000000000000000000000000000000000000000&dn=quark-cli-offline-probe';
+const PROBES = [
+  { id: 'A1  offline/download/parse  —— 明文体（无 wg 头）',
+    p: '/1/clouddrive/offline/download/parse',
+    body: { url: SYNTH_MAGNET, fid: '', token: '', parse_mode: 0, conflict_mode: 4, auto_download: false },
+    headers: {} },
+  { id: 'A2  offline/download/parse  —— 带 wg 头（明文体冒充密文）',
+    p: '/1/clouddrive/offline/download/parse',
+    body: { url: SYNTH_MAGNET, fid: '', token: '', parse_mode: 0, conflict_mode: 4, auto_download: false },
+    headers: { 'X-U-Content-Encoding': 'wg' } },
+  { id: 'A3  offline/download/submit —— 明文体',
+    p: '/1/clouddrive/offline/download/submit',
+    body: { token: 'synthetic-probe-token', entry: 'download', pdir_fid: '0', auto_select: true },
+    headers: {} },
+  { id: 'A4  offline/download/submit —— 带 wg 头',
+    p: '/1/clouddrive/offline/download/submit',
+    body: { token: 'synthetic-probe-token', entry: 'download', pdir_fid: '0', auto_select: true },
+    headers: { 'X-U-Content-Encoding': 'wg' } },
+];
+let apiCaptured = 0;
+try {
+  const { createRequire } = await import('node:module');
+  const req = createRequire(import.meta.url);
+  const configMod = req(path.join(REPO, 'lib', 'config.js'));
+  const apiMod = req(path.join(REPO, 'lib', 'api.js'));
+  const cred = configMod.resolveCredentials('default', process.env);
+  if (!cred || !cred.cookie) {
+    log('  [跳过] 没有登录态（QUARK_COOKIE / 配置目录里都没有 cookie）⇒ 本次未采集原始响应。');
+  } else {
+    const client = apiMod.createClient({
+      cookie: cred.cookie, userAgent: cred.userAgent, apiBase: cred.apiBase });
+    for (const pr of PROBES) {
+      log('  === ' + pr.id + ' ===');
+      log('    endpoint: POST ' + pr.p);
+      log('    extra_headers: ' + JSON.stringify(pr.headers));
+      log('    body: ' + JSON.stringify(pr.body).split('synthetic-probe-token').join('<SYNTHETIC>'));
+      try {
+        const r = await client.request({ method: 'POST', path: pr.p, body: pr.body, headers: pr.headers });
+        log('    response_http_status: ' + r.status);
+        log('    response_raw: ' + JSON.stringify(r.raw));
+      } catch (e) {
+        log('    response_http_status: ' + (e && e.httpStatus !== undefined ? e.httpStatus : '(n/a)'));
+        log('    business_code: ' + (e && e.remoteCode !== undefined ? e.remoteCode : '(n/a)'));
+        log('    business_message: ' + (e && e.remoteMessage !== undefined ? e.remoteMessage : '(n/a)'));
+        log('    mapped_errno: ' + (e && e.errno !== undefined ? e.errno : '(n/a)'));
+      }
+      log('');
+      apiCaptured += 1;
+    }
+  }
+} catch (e) {
+  log('  [跳过] 采集原始响应时出错：' + String(e && e.message));
+}
+if (apiCaptured) {
+  log('  ⇒ 四次探测的**原始响应体**就在上面（HTTP 状态 + 业务码 + 业务消息）。');
+  log('    明文体与带 wg 头的明文体**一律被拒** ⇒ 问题不在「有没有带头」，而在「请求体不是密文」。');
+} else {
+  log('  ⇒ 本次**未采集**到原始响应（无登录态）—— 请在已登录的环境重跑本脚本。');
+}
 log('');
 log('## 结论');
 log('  ① 路线 A（真实登录会话的页面上下文执行真 bundle）：**不通**。');

@@ -12,7 +12,10 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
-const REPO = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\//, '')), '..');
+// ⚠️ 不用 `new URL(import.meta.url).pathname` —— 它在**含空格的路径**下会坏
+//    （pathname 是 URL 编码的，%20 不是空格）⇒ 改用 fileURLToPath（Node 官方）。
+import { fileURLToPath } from 'node:url';
+const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKILL_DIR = path.join(REPO, 'skills', 'quark');
 const OUT_ZIP = path.join(REPO, 'skills', 'quark-skill.zip');
 

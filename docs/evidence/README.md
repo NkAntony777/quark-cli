@@ -57,7 +57,7 @@
 | `<ts>_stage4_search.txt` | 关键字检索结果 |
 | `<ts>_stage5_inventory_windows.txt` | 全部 `/1/clouddrive/` 字面量及其上下文窗口 |
 | `<ts>_stage6_request_module.txt` | axios 请求层（基础参数、拦截器、信封判定）源码片段 |
-| `<ts>_stage7_params_pathlist.txt` | 参���构造与 `file/info/path_list` 的封装/调用点排查 |
+| `<ts>_stage7_params_pathlist.txt` | 参数构造与 `file/info/path_list` 的封装/调用点排查 |
 | `<ts>_stage8_shapes.txt` | 响应结构（token / detail / save / task / file 列表）字段 |
 | `<ts>_stage9_login_hash.txt` | 登录态 cookie 名、hash 相关接口 |
 | `<ts>_stage10_login_cookies.txt` | 登录/登出 cookie 与二维码登录端点 |

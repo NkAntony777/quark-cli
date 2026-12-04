@@ -4,6 +4,93 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 第 5 批 · 独立复核第 1 轮整改（2026-12-04，未发布）
+
+> 独立复核结论=**带保留通过**：核心实现（offline errno=16 登记 / cp 的 get+put 组合 /
+> put 目录递归）经复核者独立取证确认真实现、真接线、无假绿灯。
+> 本节逐条记录 **10 项必须整改** + 2 项小口径 + 2 项低成本建议的落地。
+
+### M1 · SKILL.md 的 cp 与「不支持」表自相矛盾
+
+- `skills/quark/SKILL.md`：把 `quark cp` 从「明确不支持（errno=16）」表里**移出**,
+  改到新增的「**组合实现的能力**」小节（机制 = get+put，限制 = 经本机磁盘中转 /
+  两端 md5 混淆不可比 / 只支持单文件）；与 `skills/quark/reference/commands.md` 的
+  cp 说明**一致**（回归测试做脚本化比对）。
+- 同文件 `version: 0.1.0` → **`0.2.0`**（与 package.json 对齐）。
+
+### M2 / M3 / M4 · gap-vs-bdp.md 的口径与章节
+
+- **M2**：「同名且能力对齐共 **31** 条」→ **32 条**（与计数表、现算脚本一致）。
+- **M3**：文件里有两个「## 六」、且「## 五」排在「## 六」之后 ⇒
+  章节顺序理成 **一 → 二 → 三 → 四 → 五 → 六**；旧的「六、两条横切结论」
+  **并入**新六节成为 **6.9**（不再重复）。
+- **M4**：「从 `bin/quark.js` 命令分发抽取（**9 条**）」→「从 `lib/commands.js`
+  命令目录抽取（**34 条**）」；删掉重复的「计数口径」段（:36-41 与 :43-45）。
+
+### M5 / M6 · npm 包名（用户已拍板 = `quark-netdisk-cli`）
+
+- **M5（活缺陷）**：`skills/quark/scripts/setup.sh` / `setup.ps1` / `skills/quark/README.md`
+  仍在 `npm install -g quark-cli` ⇒ 装到的是 npm 上**别人**的包（一个 React 组件生成器），
+  **它的 bin 也叫 `quark`** ⇒ 会在 PATH 上留一个同名但完全无关的命令。已全部改到新包名。
+- **M6**：新包名 **`quark-netdisk-cli`**（已用 `npm view` 确认 **E404 未被占用**）。
+  改动位置：`package.json` 的 name、`setup.sh`、`setup.ps1`、`skills/quark/README.md`、
+  `skills/quark/SKILL.md`、本仓 `README.md` 的标题与 npm 链接。
+  **明确不动**：bin 名仍是 `quark`、GitHub 仓名、`~/.quark-cli` 配置目录、测试夹具、
+  历史证据文件里的旧包名。
+- 包名占用检查已固化进 `scripts/evidence/release-prep-0.2.0.mjs`（动态读 `pkg.name`）。
+
+### M7 / M8 · 过时段落
+
+- **M7**：`lib/upload.js` 里「目标是目录，quark put 只支持单个文件（**不支持目录递归上传**）」
+  已删（现已支持；MCP 的 `quark_put` 会继承这条错误信息）⇒ 改为指向递归上传的说明。
+- **M8**：`lib/mcp.js` 的「两者在 CLI 侧**都是 errno=16**」不成立（cp 已实现）；
+  `lib/commands.js` 的「不含 offline / cp（夸克侧没有）」理由过时 ⇒
+  改为「MCP 工具清单只含夸克**真实支持的原生能力**：offline 是真没有，cp 是 get+put
+  拼接而非原生接口」，与 `README.md` 的口径对齐。
+
+### M9 · 乱码字符
+
+- `U+FFFD` 替换字符（UTF-8 下 1 个汉字 = 3 字节 ⇒ 2~3 个 U+FFFD 就是丢了 1 个字）
+  共 **8 处**，分布在 README.md、offline 证据、lib/api.js、lib/guard.js、lib/index-store.js、
+  docs/evidence/README.md、test/batch4-fixes.test.js、取证脚本 ⇒ **全部修复**。
+
+### M10 · 真实用户名残留
+
+- `docs/evidence/2026-12-03T17-35-09Z_cdn_download_behavior.txt` 与
+  `docs/evidence/2026-12-03T18-30-00Z_real_transfer_third_party_share.txt` 里的
+  真实 Windows 用户名 → 占位 `<user>`。
+- ⚠️ **该用户名仍在已推历史里**（`git log -S` 定位到 `63863b4` 与 `036edcf` 引入）。
+  本轮**只改工作树、不改写历史**（用户已定：只改后续提交、不动历史、不 force-push）
+  ⇒ **仓转公开前需要单独决定是否做一次历史重写**。
+
+### 两项小口径
+
+- **offline 的 `--pwd`**：原先 `quark offline add <url> --pwd CODE` 会先撞上
+  **errno=2「未知选项：--pwd」**（把「这个能力不支持」的真实原因掩盖成用法错误）。
+  ⇒ 现在**认下 `--pwd`**（值只在内存过一手、不回显、不落盘；`bin/quark.js` 的 parseArgs
+  已把它登记进脱敏闸），然后照旧按 **errno=16** 报不支持，并如实给出
+  `pwdProvided`（只报给没给，不回显值）。
+- **证据文件自证**：`bin/quark.js` 的 `evidence` 指针原先指向的文件**不含 401 原始响应**
+  （真实落证在另一份文件里）⇒ 现已把**四次探测的原始响应体**并入被指针指向的那份
+  （parse/submit × 明文体/带 wg 头，全部 HTTP 401 + code 31007 + `decrypt_fail`），
+  **指针指向的文件自己就含原始响应**，不靠交叉引用。
+
+### 两项低成本建议
+
+- `scripts/count-commands.cjs`：bdp 源码缺失时降级态仍打印「✅ 口径自洽」并 exit 0
+  （0+0+34=34 **恒真** = 假绿灯）⇒ 降级时打印「⚠️ 未校验」并以**非 0** 退出。
+- `scripts/build-skill-zip.mjs`：`new URL(...).pathname` 在**含空格**的路径下会坏
+  ⇒ 改用 `fileURLToPath`。
+
+### 测试与证据
+
+- 新增 `test/batch6-review-fixes.test.js`（**17 条**）：M1/M2/M3/M4/M5/M6/M7/M8/M9/M10
+  逐条 + offline `--pwd` + 证据自证 + 两个低成本建议 + 本机绝对路径重扫。
+  文档类改动用**脚本化比对**自证（README/SKILL.md 与 `lib/commands.js` 的口径一致、
+  gap 文档章节顺序与计数对现算输出、`package.json` 与 SKILL.md 的 version 一致）。
+- `npm test`：**311 tests / 311 pass / 0 fail / 0 skipped**（上一批 294 → 新增 17 条）。
+- skill zip 重打包：sha256 **`090acef4b9fc4a4ac9aba9ff59b4286f7ec3072faf4a35455f32d37a2f7219f6`**
+  （旧的 `da332c44…` 作废）。
 ## [0.2.0] - 2026-12-04
 
 第 5 批：**集中更新与强化**。目标是对齐 bdp 的能力面、为发版做准备。
@@ -55,12 +142,14 @@
   `package.json` 去掉 `private: true`；`files` 字段确认只含
   `bin/`、`lib/`、`scripts/check-evidence.js`（**不含** `skills/` 与任何 `.secrets`）。
   skill zip 重打包，sha256 记入 docs/evidence/。
-- ⚠️ **发现一个发布阻塞项（未擅自处理）**：npm 上 `quark-cli` 这个**包名已被别人占用**
+- ⚠️ **发现一个发布阻塞项**：npm 上 `quark-cli` 这个**包名已被别人占用**
   （现存版本 1.0.0–1.0.7，是个 React 组件生成器，与本项目无关）⇒ `npm publish` 会以
-  **E403 失败**。可选：① 换名（如 `@<scope>/quark-cli` 或 `quark-pan-cli`）；
-  ② 确认该名字归属自己的 npm 账号。
-  ⚠️ 换名会连带影响 bin 名、README 安装指引与 skill 文档 ⇒ **留给你拍板，本批没擅自改名**。
-  该检查已固化进 `scripts/evidence/release-prep-0.2.0.mjs`（发布前自动复查）。
+  **E403 失败**。**用户已拍板：新包名定为 `quark-netdisk-cli`**（该名已验证空闲）。
+  ⇒ `package.json` 的 name、两个 setup 脚本、skill 包 README/SKILL.md、本仓 README
+  里的 npm 安装指引全部改到新名。
+  **明确不动**：bin 名仍是 `quark`（所有 `quark ...` 命令引用不受影响）、
+  GitHub 仓名、`~/.quark-cli` 配置目录、测试夹具、历史证据里的旧包名。
+  该检查已固化进 `scripts/evidence/release-prep-0.2.0.mjs`（发布前自动复查新名的占用状态）。
 - **清掉本机绝对路径**：仓里 **39 个跟踪文件**含本机绝对路径（含 JS 字符串里的转义形态）
   ⇒ **全部清零**。区分处理：
   - **真实逻辑**（脚本里的 `REPO`/`MAIN`/`EV`/`DIR`/`OUT` 常量）⇒ 改成
@@ -91,7 +180,7 @@
 - 「修复前红、修复后绿」：新测试对**未修版本**（`cp` 仍是 errno=16、`put` 仍拒目录）
   会失败；本批把两处旧断言同步改成新口径（`test/batch12-write.test.js` 的 cp 用例、
   `test/batch4-fixes.test.js` 的计数等式 31+2+1 → 32+1+1）。
-- 新增证据：`docs/evidence/2026-12-04T04-46-37Z_offline_encryption_probe.txt`
+- 新增证据：`docs/evidence/2026-12-04T06-39-43Z_offline_encryption_probe.txt`
   （两条路线的逐项判定，含 document-start 陷阱命中数与各 bundle 的定义点统计）。
 
 ## 第 3 批核验收尾 · 5 个必修项（2026-12-04 11:12 CST，未发布）

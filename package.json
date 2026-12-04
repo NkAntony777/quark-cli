@@ -1,5 +1,5 @@
 {
-  "name": "quark-cli",
+  "name": "quark-netdisk-cli",
   "version": "0.2.0",
   "description": "夸克网盘 CLI — 分享转存 · 目录检索 · 分块下载 (Agent 友好, 与 bdp 同口径)",
   "main": "lib/index.js",

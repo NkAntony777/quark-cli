@@ -27,7 +27,7 @@ const commandsLib = require("../lib/commands.js");
 // ── 假网盘：按 pdir_fid 返回条目 ──────────────────────────────────────────
 //
 // 结构：/root.txt（根目录）、/music/a.mp3、/music/b.mp3（子目录）
-// 用它构造「scoped build 只扫子目录」的��景。
+// 用它构造「scoped build 只扫子目录」的场景。
 function makeFakeDrive() {
   const TREE = {
     "0": [

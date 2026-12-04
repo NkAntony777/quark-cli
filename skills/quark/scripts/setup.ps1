@@ -1,5 +1,5 @@
 # quark skill setup (Windows PowerShell)
-# 安装 quark-cli 并检查登录态。
+# 安装 quark-netdisk-cli 并检查登录态。
 # 用法: powershell -ExecutionPolicy Bypass -File scripts/setup.ps1
 
 $ErrorActionPreference = 'Stop'
@@ -23,13 +23,17 @@ if ($major -eq 23) {
   Write-Warning 'Node < 22.16 has no FTS5 -> quark index / quark ask will not work.'
 }
 
-# 2) 安装 quark-cli（零运行时依赖，不会往 C 盘拉东西；npm cache 请指到 D 盘）
+# 2) 安装 quark-netdisk-cli（零运行时依赖，不会往 C 盘拉东西；npm cache 请指到 D 盘）
+#
+# ⚠️ 包名是 **quark-netdisk-cli**，不是 "quark-cli" ——
+#    npm 上的 "quark-cli" 是**别人**的包（一个 React 组件生成器），
+#    它的 bin 也叫 "quark" ⇒ 装错会在 PATH 上留一个**同名但完全无关**的 quark 命令。
 $npm = Get-Command npm -ErrorAction SilentlyContinue
 if ($npm) {
-  Write-Host 'installing quark-cli globally...'
-  & npm install -g quark-cli
+  Write-Host 'installing quark-netdisk-cli globally...'
+  & npm install -g quark-netdisk-cli
 } else {
-  Write-Warning 'npm not found. Install quark-cli manually: npm install -g quark-cli'
+  Write-Warning 'npm not found. Install quark-netdisk-cli manually: npm install -g quark-netdisk-cli'
 }
 
 # 3) 登录态检查

@@ -1,10 +1,10 @@
 # offline 加密体取证 —— 路线 A（页面上下文执行真 bundle）与路线 B（CLI 侧复刻）的判定
-# capture_time_utc: 2026-12-04T04:46:14.160Z
+# capture_time_utc: 2026-12-04T06:39:22.921Z
 # node: v24.20.0  platform: win32
 # cdp_port: 9528
 #
 # 纪律：
-#   - 密文只在内存（本脚本不落盘、不打印密文本��）；
+#   - 密文只在内存（本脚本不落盘、不打印密文**本体**）；
 #   - cookie 只打印名字，不打印值；载荷为合成 magnet；
 #   - 探针页面用**新建标签页**，测完即关；用户原有标签页不动、不关闭 Chrome。
 
@@ -81,6 +81,51 @@
   ⇒ 路线 B **不通**：index/share 里 "encryption" 的命中全部是**调用点**
     （window.encryption({...})），vendor 里 0 命中；全仓**没有任何一个定义点**
     （window.encryption= / defineProperty / 顶层声明均为 0）⇒ CLI 侧无法复刻该算法。
+
+## ⑤ 服务端原始响应（4 次探测：本文件自证）
+
+  端点依据（bundle 原文）：
+    POST /1/clouddrive/offline/download/parse   body: window.encryption({url,fid,token,parse_mode:0,conflict_mode:4,auto_download:false})  head: X-U-Content-Encoding: wg
+    POST /1/clouddrive/offline/download/submit  body: window.encryption({token,entry:"download",pdir_fid,auto_select:true})                head: X-U-Content-Encoding: wg
+
+  === A1  offline/download/parse  —— 明文体（无 wg 头） ===
+    endpoint: POST /1/clouddrive/offline/download/parse
+    extra_headers: {}
+    body: {"url":"magnet:?xt=urn:btih:0000000000000000000000000000000000000000&dn=quark-cli-offline-probe","fid":"","token":"","parse_mode":0,"conflict_mode":4,"auto_download":false}
+    response_http_status: 401
+    business_code: 31007
+    business_message: decrypt_fail
+    mapped_errno: 3
+
+  === A2  offline/download/parse  —— 带 wg 头（明文体冒充密文） ===
+    endpoint: POST /1/clouddrive/offline/download/parse
+    extra_headers: {"X-U-Content-Encoding":"wg"}
+    body: {"url":"magnet:?xt=urn:btih:0000000000000000000000000000000000000000&dn=quark-cli-offline-probe","fid":"","token":"","parse_mode":0,"conflict_mode":4,"auto_download":false}
+    response_http_status: 401
+    business_code: 31007
+    business_message: decrypt_fail
+    mapped_errno: 3
+
+  === A3  offline/download/submit —— 明文体 ===
+    endpoint: POST /1/clouddrive/offline/download/submit
+    extra_headers: {}
+    body: {"token":"<SYNTHETIC>","entry":"download","pdir_fid":"0","auto_select":true}
+    response_http_status: 401
+    business_code: 31007
+    business_message: decrypt_fail
+    mapped_errno: 3
+
+  === A4  offline/download/submit —— 带 wg 头 ===
+    endpoint: POST /1/clouddrive/offline/download/submit
+    extra_headers: {"X-U-Content-Encoding":"wg"}
+    body: {"token":"<SYNTHETIC>","entry":"download","pdir_fid":"0","auto_select":true}
+    response_http_status: 401
+    business_code: 31007
+    business_message: decrypt_fail
+    mapped_errno: 3
+
+  ⇒ 四次探测的**原始响应体**就在上面（HTTP 状态 + 业务码 + 业务消息）。
+    明文体与带 wg 头的明文体**一律被拒** ⇒ 问题不在「有没有带头」，而在「请求体不是密文」。
 
 ## 结论
   ① 路线 A（真实登录会话的页面上下文执行真 bundle）：**不通**。

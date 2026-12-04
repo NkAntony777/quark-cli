@@ -45,12 +45,19 @@ const quark = commandsLib.COMMANDS.map((c) => c.name);
 
 // bdp 侧：从分发表抽 cmds.<name> =
 let bdp = [];
-if (fs.existsSync(BDP_BIN)) {
+// ⚠️ **降级态必须"响亮地失败"** ——
+//   bdp 源码找不到时，bdpTotal = 0 ⇒ 等式变成 "0 + 0 + 34 = 34"（恒真！）
+//   ⇒ 早期实现仍打印「✅ 口径自洽」并 exit 0 = **假绿灯**。
+//   现在：降级时打印「⚠️ 未校验」并以**非 0** 退出。
+const BDP_FOUND = fs.existsSync(BDP_BIN);
+if (BDP_FOUND) {
   const src = fs.readFileSync(BDP_BIN, 'utf8');
   bdp = [...new Set((src.match(/cmds\.([A-Za-z0-9_]+)\s*=/g) || [])
     .map((m) => m.replace(/cmds\.|\s*=/g, '')))].sort();
 } else {
   console.error('WARN: 找不到 bdp 源码: ' + BDP_BIN);
+  console.error('      ⇒ **对照口径未校验**（bdpTotal=0 会让等式恒真 ⇒ 不能算"口径自洽"）。');
+  console.error('      用 QUARK_BDP_BIN=<bdp>/bin/bdp.js 指定路径后重跑。');
 }
 
 // 夸克侧**同名但明确不支持**的命令（errno=16；见 lib/commands.js 的 note）
@@ -109,7 +116,11 @@ if (process.argv.indexOf('--json') >= 0) {
   console.log('  自检: ' + result.aligned + ' + ' + result.unsupportedSameName + ' + ' + result.quarkOnly +
     ' = ' + (result.aligned + result.unsupportedSameName + result.quarkOnly) +
     '  (应等于 ' + result.quarkTotal + ')');
-  if (result.aligned + result.unsupportedSameName + result.quarkOnly !== result.quarkTotal) {
+  if (!BDP_FOUND) {
+    // 降级态：等式恒真，**不能**报"口径自洽" ⇒ 非 0 退出。
+    console.log('  ⚠️ 未校验（bdp 源码缺失 ⇒ 对照口径无法验证）');
+    process.exitCode = 1;
+  } else if (result.aligned + result.unsupportedSameName + result.quarkOnly !== result.quarkTotal) {
     console.log('  ❌ 口径不自洽');
     process.exitCode = 1;
   } else {

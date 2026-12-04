@@ -1,4 +1,4 @@
-# quark-cli — 夸克网盘 CLI
+# quark-netdisk-cli — 夸克网盘 CLI
 
 > 夸克网盘的「检索 → 资源候选 → 交接清单 → 转存 → 下载」执行端。
 > 命令形态、输出信封、退出码语义与 [baiduwangpan-cli](https://github.com/NkAntony777/baiduwangpan-cli)（下称 **bdp**）同口径，
@@ -65,7 +65,7 @@ node "<仓库路径>\bin\quark.js" login --qr
 | 项 | 口径 |
 |---|---|
 | 是什么 | 一份**独立 profile** 的 Chrome（`--user-data-dir=.secrets\web-profile`），
-**落 D 盘**，与��平时用的浏览器互不干扰 |
+**落 D 盘**，与**你**平时用的浏览器互不干扰 |
 | 端口 | **9528**（可用 `QUARK_CDP_PORT` 改） |
 | 里面存着什么 | **网页版登录会话**（`__pus` + `__puus`）—— 下载直链的鉴权回调只认它 |
 | 需不需要一直开着 | **需要**。它没在运行时：

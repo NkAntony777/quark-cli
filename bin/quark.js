@@ -1223,12 +1223,22 @@ async function cmdRecycle(args, ctx) {
 
 async function cmdOffline(args, ctx) {
   const action = args.positional[0] || "add";
+  // `--pwd`（提取码）：**识别它，但不在这里用**。
+  // 离线下载是**不支持**的能力（errno=16），提取码对它没有意义 ——
+  // 但用户照任务书/文档写 `quark offline add <url> --pwd CODE` 时，
+  // 若不认这个选项，会先撞上 errno=2「未知选项：--pwd」，
+  // 那等于把「这个能力不支持」的真实原因**掩盖**成一个用法错误。
+  // ⇒ 认下它（bin/quark.js 的 parseArgs 已把 --pwd 的值登记进脱敏闸，
+  //    只在内存过一手、不回显、不落盘），然后照旧按 errno=16 报不支持。
+  const pwdProvided = typeof args.flags.pwd === "string" && args.flags.pwd !== "";
   const e = new Error(
     "离线下载在本 CLI 不支持（errno=16）。" +
       "夸克的 offline/download/parse 与 submit 端点要求**浏览器端加密体**" +
       "（请求头 X-U-Content-Encoding: wg + 请求体为 window.encryption(...) 的密文）。" +
       "两条路线均已实测证伪（2026-12-04，证据见 docs/evidence/" +
-      "2026-12-04T04-46-37Z_offline_encryption_probe.txt）：" +
+      "2026-12-04T06-39-43Z_offline_encryption_probe.txt" +
+      " —— **该文件自带服务端原始响应**：parse/submit × 明文体/带 wg 头 共 4 次探测，" +
+      "全部 HTTP 401 + code 31007 + decrypt_fail）：" +
       "① 页面上下文路线 —— 真实网页版登录会话（pan.quark.cn）的页面里 window.encryption " +
       "**既无静态定义、也无运行期注入**（document-start 陷阱 0 命中）⇒ 拿不到密文；" +
       "② CLI 侧复刻路线 —— index/share/vendor 及各 chunk 里 window.encryption 只有" +
@@ -1241,7 +1251,9 @@ async function cmdOffline(args, ctx) {
   e.reason = "unsupported-offline";
   e.extra = {
     action,
-    evidence: "docs/evidence/2026-12-04T04-46-37Z_offline_encryption_probe.txt",
+    // 是否给了提取码（**只报"给了/没给"，绝不回显值**）
+    pwdProvided,
+    evidence: "docs/evidence/2026-12-04T06-39-43Z_offline_encryption_probe.txt",
     alternatives: [
       "用夸克官方客户端 / App 提交离线下载任务",
       "quark get <网盘路径> 下载 + quark put <本地文件> <远端目录> 上传（已有文件的搬运）",

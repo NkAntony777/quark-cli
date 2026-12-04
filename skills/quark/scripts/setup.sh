@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # quark skill setup (macOS / Linux)
-# 安装 quark-cli 并检查登录态。
+# 安装 quark-netdisk-cli 并检查登录态。
 # 用法: bash scripts/setup.sh
 
 set -euo pipefail
@@ -23,12 +23,16 @@ elif { [ "$major" -lt 22 ] || { [ "$major" -eq 22 ] && [ "$minor" -lt 16 ]; }; }
   echo "WARN: Node < 22.16 has no FTS5 -> quark index / quark ask will not work." >&2
 fi
 
-# 2) 安装 quark-cli（零运行时依赖）
+# 2) 安装 quark-netdisk-cli（零运行时依赖）
+#
+# ⚠️ 包名是 **quark-netdisk-cli**，不是 "quark-cli" ——
+#    npm 上的 "quark-cli" 是**别人**的包（一个 React 组件生成器），
+#    它的 bin 也叫 "quark" ⇒ 装错会在 PATH 上留一个**同名但完全无关**的 quark 命令。
 if command -v npm >/dev/null 2>&1; then
-  echo "installing quark-cli globally..."
-  npm install -g quark-cli
+  echo "installing quark-netdisk-cli globally..."
+  npm install -g quark-netdisk-cli
 else
-  echo "WARN: npm not found. Install quark-cli manually: npm install -g quark-cli" >&2
+  echo "WARN: npm not found. Install quark-netdisk-cli manually: npm install -g quark-netdisk-cli" >&2
 fi
 
 # 3) 登录态检查
