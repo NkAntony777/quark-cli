@@ -1,0 +1,251 @@
+# 第 0 批取证：契约硬化与只读能力补齐（quark-cli）
+
+capture_time_utc: 2026-12-04T02:20:00Z（本地 2026-12-04 10:20 CST）
+cli_version: 0.1.0（工作树 feat/batch0，本地提交，未发布）
+scope: A 契约硬化 / B 护栏与净化 / C 下载会话口径 / D 只读能力补齐
+
+## 本文件的脱敏口径（逐条可核对）
+
+- **cookie**：只写**名字**，绝不写值（本文件出现的 cookie 全部是名字）。
+- **提取码**：写 `<REDACTED>`；本批**未使用任何提取码**。
+- **分享 token**：写 `<TOKEN>`。
+- **本地路径**：写 `<local-path>`（Windows 用户名不外泄）。
+- 本文件不含任何真实 cookie 值、提取码、分享 token 的值。
+
+## 0. 一条**实情订正**（任务书与仓库现状不一致，按仓库现状为准）
+
+任务书把 A1（`--json-file` 死代码）、A2（`--profile` 非全局）、A3（未知选项静默丢弃）
+三项都列为"自称已对齐、其实是洞"。**实测结论是前两项在本次开工前就已被修好了**：
+
+| 项 | 任务书描述 | 本批开工前的实测 | 结论 |
+|---|---|---|---|
+| A1 `--json-file` | flag 未注册却仍被读取，是死代码 | `quark ls "/" --json-file <D 盘临时文件>` → **文件真的落盘，1156 字节**，exit 0 | **已修**（上一轮 P1 把 `json-file` 加进了全局选项表） |
+| A2 `--profile` | 除 login 外全被静默丢弃 | `quark whoami --profile nosuch --json` → 输出 `"profile": "nosuch"`，exit 0 | **已修**（上一轮 P1 把 `profile` 加进了全局选项表） |
+| A3 未知选项 | 静默删除不报错 | `quark ls "/" --bogus-flag xyz --json` → **exit 0，正常输出目录列表** | **确实是洞，本批修** |
+
+⇒ 本批对 A1/A2 的工作是：**补上回归测试**（把"已修"这个事实钉住，防止再退化），
+并给 `--json-file` 补上 bdp 同款的 **ACL 收紧**（此前只写文件不收紧权限）。
+A3 是本批**真正的新修复**。
+
+## 1. A 组：契约硬化
+
+### 1.1 A1 `--json-file` —— 真写文件（含失败路径）+ ACL 收紧
+
+修前已可用（见 §0），本批补两处：
+
+1. **ACL 收紧**：`bin/quark.js` 的 `emit()` 现在在写完文件后调
+   `lib/file-perm.js` 的 `hardenFileMode()`；失败时**写 stderr 警告**（不静默）。
+   理由（bdp 同款口径）：JSON 产物里可能带敏感信息，同机其他用户读得到就等于泄漏。
+   Windows 上 `mode:0o600` **不收紧 ACL**，必须靠 icacls。
+2. **失败路径也写文件**：此前只有成功路径写。实测（回归测试）：
+   `quark get /x --json-file <file>`（缺参数 → 失败）→ 文件存在且 `ok:false`。
+
+### 1.2 A2 `--profile` 全局生效
+
+回归测试钉住三种形态：命令**前**给、命令**后**给、`doctor` 也认。
+实测输出：`"profile": "gamma"`、`meta.profile: "gamma"`。
+
+### 1.3 A3 未知选项报错（本批新修）
+
+**修前**（实测）：`quark ls "/" --bogus-flag xyz --json` → **exit 0**，输出正常目录列表，
+选项被静默丢弃 ⇒ **假绿灯**（用户以为开关生效了，实际按默认行为跑）。
+
+**修后**（实测，真实账号）：
+
+```
+{
+  "ok": false,
+  "error": "未知选项：--bogus（本命令支持的选项：--help、--json、--json-file、--limit、--no-meta、--page-size、--profile、--quiet、--verbose、--version）",
+  "errno": 2,
+  "errorCode": { "errno": 2, "name": "USAGE_ERROR", "severity": "user-error",
+                 "retryable": false, "action": "按 --help 的用法修正参数后重试；不要原样重试。" },
+  "unknownOptions": ["bogus"],
+  "meta": { "command": "ls", "version": "0.1.0", "profile": "default", "elapsedMs": 1 }
+}
+exit=2
+```
+
+实现要点：`parseArgs` 抛出的错必须走**同一条结构化失败出口**（否则会变成未捕获异常、
+退出码 1、输出 Node 堆栈）。为此新增 `parseArgsLenient()`：宽松抽 flag，
+只为在构造失败信封时拿到用户实际用的 `--json`/`--profile`/`--json-file`
+（否则错误输出会用错通道，调用方更难判定）。
+
+## 2. B 组：护栏与净化
+
+### 2.1 B1 远端可控字段的控制字符净化（`lib/sanitize.js`）
+
+网盘里的**文件名是远端可控数据**（任何人都能在自己网盘里造一个带控制字符的名字），
+它会原样进终端与 Agent 上下文：
+
+| 风险 | 处理 |
+|---|---|
+| 终端控制字符注入（ESC 序列清屏/改标题/劫持剪贴板） | 删 C0/C1（保留 \t \n \r） |
+| **扩展名伪装**（`invoice<U+202E>gnp.exe` 显示成 `invoiceexe.png`） | 删方向控制符 U+202A-202E、U+2066-206F |
+| BOM 干扰文件名匹配 | 删 U+FEFF |
+
+**刻意不删**（删了会让路径不再指向真实文件 = 功能性数据丢失）：
+U+200B/U+200C/U+200E-200F/U+00AD/U+180E/U+2028-2029/U+2060-2064/U+200D/U+FE0F。
+
+新增 API：`sanitizeControl` / `sanitizePath` / `sanitizeUntrusted` /
+`sanitizeRemoteFields`（深度清洗结构里的所有字符串）。
+
+### 2.2 B2 本地路径脱敏（`lib/sanitize.js`）
+
+脱敏的是**配置布局类**字段（`configFile`/`cacheDir`/`browserProfile`/`profileDir`/
+`pcsPath`）—— 那些带 Windows 用户名，对调用方没有功能价值。
+
+⚠️ **`localPath` 刻意不脱敏**：它是 Agent 下载后**要用的产物路径**
+（去校验、去打开、去继续处理），脱敏它等于把下载结果变得不可用。
+bdp 同款口径：主下载分支的 JSON 信封保留 `localPath` 原值，
+只在**文本通道**与群文件分支手工脱敏。本 CLI 同款：文本通道脱敏、JSON 信封保留。
+
+实测（真实账号）：`quark login --cdp` 的输出里 `configFile` 显示为 `<local-path>`；
+而 `quark get` 的 JSON 里 `localPath` 保留真实路径（回归测试断言）。
+
+### 2.3 B3 新建 `lib/guard.js`（后续一切写操作的地基）
+
+| 护栏 | 判定 | 拒绝时的 errno/reason |
+|---|---|---|
+| 拒绝**上传**凭证类本地文件 | 文件名在敏感名单（config.json/.env/.npmrc/id_rsa/.pem/.key/…）或落在配置目录/浏览器会话目录内 | errno=2 / `sensitive-local-upload` |
+| 拒绝**写入**凭证类本地路径 | 同上 | errno=2 / `sensitive-local-write` |
+| 拒绝**删除网盘根目录** | 归一化后为空串或 `/` | errno=2 / `root-path` |
+| 用户正则**长度上限** | > 1000 字符 | errno=2 / `regex-too-long` |
+| 用户正则**灾难性回溯** | 嵌套量词（(.+)+/(a*)*）**或**同层重叠交替+外层量词（(a|a)*b/(a|ab)*b） | errno=2 / `regex-redos` |
+| 用户正则**执行超时** | 放 worker 线程跑，主线程硬超时（默认 2000ms，可用 `QUARK_REGEX_TIMEOUT_MS` 调） | errno=2 / `regex-timeout` |
+
+为什么必须做**两层**（静态 + 超时）：静态启发式只能覆盖已知形态，
+真实 ReDoS 形态千变万化，静态分析必然有漏网 —— 而漏网的代价是**进程被卡死**
+（bdp 侧实测 `new RegExp("(a|a)*b").test("a".repeat(50)+"c")` 耗时 **87 秒**）。
+可达路径真实存在：`quark search --regex` 的输入是**远端文件名**。
+
+## 3. C 组：下载会话口径
+
+### 3.1 会话类型判定（`lib/browser-login.js` 的 `classifySession`）
+
+⚠️ **一处口径订正**：任务书写的是「会话里没有 `__pus`（即 APP 扫码会话）」。
+**实测证据不支持这个说法**：两种会话**都有** `__pus`；真正的判据是 **`__puus`**。
+
+实测（2026-12-04，真实账号，证据见 `2026-12-04T00-05-00Z_direct_download_fix.txt`）：
+
+| 会话类型 | cookie 标记 | 下载直链 |
+|---|---|---|
+| **网页版登录** | `__pus` + **`__puus`**（另有 __kp/__uid/__kps/__ktd） | **可用**（实测 206/200） |
+| **扫码（UOP CAS）** | 只有 `__pus`，**没有 `__puus`** | **不可用**（403 RequestDeniedByCallback） |
+| 都没有 | —— | `unknown`（**不猜**，canDownload=null） |
+
+⇒ 本实现按 `__puus` 判定；这是**实测事实**，不是任务书的笔误照搬。
+
+### 3.2 doctor 增加会话类型与下载能力（`lib/doctor.js`）
+
+真实账号实测：
+
+```
+"login": {
+  "ok": true, "state": "logged-in", "source": "config", "cookie": "***set***",
+  "sessionType": "web", "canDownload": true,
+  "downloadHint": "当前是网页版登录会话（含 __puus）：下载直链可用。"
+}
+exit=0
+```
+
+APP 扫码会话下 `canDownload:false` 且 `downloadHint` 明确说
+「可以浏览/转存，但**不能下载**」—— 不让用户误以为是 CLI 的 bug。
+
+### 3.3 `quark login --cdp`：把网页版会话抓取固化成 CLI 功能
+
+此前取得网页版会话只有一次性的 `.tmp/cdp-capture.js` 脚本（不可复现、不在命令面上）。
+现在固化为 `quark login --cdp --port 9528 [--profile <name>]`。
+
+**边界**：**只读**（读 cookie，不导航不点击）、**不关闭**那个 Chrome 实例
+（它是用户的登录会话，后续要续用）。
+
+真实账号实测（对端口 9528 的专用 Chrome）：
+
+```
+{
+  "ok": true, "profile": "<PROFILE>", "cookie": "***set***", "source": "cdp",
+  "cdpPort": 9528,
+  "cookieNames": ["_UP_A4A_11_","_UP_D_","_c_WBKFRo","_nb_ioWEgULi","_UP_30C_6A_",
+                  "_UP_TS_","_UP_E37_B7_","_UP_TG_","_UP_335_2B_","__pus","__kp",
+                  "__kps","__ktd","__uid","xlly_s","__puus","tfstk","isg"],
+  "cookieCount": 18,
+  "sessionType": "web", "canDownload": true,
+  "configFile": "<local-path>"
+}
+exit=0
+```
+
+**不关实例的核对**（本轮实测）：
+- 抓取前：`port9528_listening=yes pid=33636`
+- 抓取后：`port9528_still_listening=yes pid=33636` ⇒ **同一个进程，没被关**。
+
+**抓到的 cookie 数与配置里的是 18 vs 19**：差的是 `_UP_F7E_8D_`（一个 `_UP_*` 系列的
+设备指纹 cookie，不是会话必需字段 —— 会话靠 `__pus`/`__puus`/`__kp`/`__uid`）。
+差异是正常的：CDP 抓的是**当前时刻**浏览器里真实存在的 cookie，该 cookie 可能已过期或被清掉。
+
+### 3.4 `login --qr` 的输出加上"扫码会话不能下载"提示
+
+```
+扫码登录成功，profile <name> 已写入（cookie 掩码，不回显）
+配置文件: <local-path>
+⚠️ 扫码得到的是 **APP 会话**：可以浏览/转存，但**不能下载**
+   （夸克下载 CDN 的鉴权回调只认网页版登录会话 —— 夸克侧机制，非本 CLI 缺陷）
+   要下载请用：quark login --cdp --port 9528（从已登录的网页版 Chrome 抓会话）
+```
+
+## 4. D 组：只读能力与命令行补齐
+
+| 项 | 形态 | 真实账号实测 |
+|---|---|---|
+| `error --list` | `quark error --list [--verbose] [--json]` | 列出 **23** 条；`--verbose` 才给 internalDetail |
+| `profile use/unset` | `quark profile [list|use <name>|unset]` | `use` 切到**已存在**的 profile；**不存在的报错**（不静默新建空 profile —— 那会让写操作打到错误的账号） |
+| `search --glob` | `quark search "*.csv" --glob` | 先用字面片段走原生检索，再客户端精确过滤（夸克原生检索只支持字面量，直接传 "*.pdf" 是 0 结果） |
+| `search --fields` | `--fields name,size` | 只输出指定字段；**未知字段在任何请求发出前**报 errno=2 |
+| search 分页元数据 | 输出加 `limit` / `fields` | 与 bdp 的分页元数据同口径 |
+| `get --dry-run` | `quark get <path> --dry-run` | 报将要下什么、落哪（size + 完整落盘路径），**不下载、不落盘** |
+| `get --progress` | 进度写 **stderr** | 不污染 JSON 信封 |
+| `get --concurrency` | 并发分片数 | 默认 1（夸克直链对并发无保证，保守默认） |
+| `get` 默认落盘目录 | **当前工作目录** | 输出里给 `destDir` + `localPath` |
+
+## 5. 「修复前红、修复后绿」的实测记录
+
+把本批的新测试文件与 `lib/guard.js` 复制到 **master（未修版本）** 上跑：
+
+```
+ℹ tests 149
+ℹ pass 129
+ℹ fail 20
+```
+
+20 条失败**逐条落到具体断言**（不是加载失败），清单：
+
+- A3 未知选项：errno=2 并列出支持的选项
+- B1 ×3：控制字符被清掉 / 深度清洗 / 合法排版字符不误删
+- B2 ×3：配置布局字段脱敏 / localPath 保留 / 网盘路径不受影响
+- C ×4：网页版可下载 / APP 不能下载 / unknown 不猜 / doctor 输出
+- D ×9：error --list ×2 / profile use|unset ×2 / search --glob / search --fields ×2 / get --dry-run / get 落盘目录
+
+（A1/A2/B3 不在红名单里 —— 前两项**本批之前就修好了**，B3 是纯新增模块，
+其逻辑已被上面 20 条中的 B/C/D 组间接覆盖。B3 自身的 8 条断言在工作树上绿。）
+
+修后（同一批测试，在工作树上）：**149 tests / 149 pass / 0 fail**。
+
+## 6. 本批产生的实物清单
+
+| 位置 | 实物 | 状态 |
+|---|---|---|
+| 网盘 | —— | **无**（本批只做只读远端调用：doctor / ls / error / profile） |
+| 本地配置 | `.secrets/config.json` 的 `cdp-probe` profile（`login --cdp` 的测试产物） | **已删除**（只删这一个，`default` 的 cookie 完好） |
+| 本地配置 | `.secrets/config.json` 的 `default` profile | **未改动**（复核：doctor 正常、根目录 5 项） |
+| 专用 Chrome | 端口 9528，pid 33636 | **未关闭**（抓取前后同一进程） |
+
+## 7. 仍然成立的限制
+
+1. `login --cdp` 需要**已登录网页版**的 Chrome 在跑且开着调试端口；
+   没登录过会抓到 0 条 cookie（报 errno=3）。
+2. 会话能力判定依赖 cookie **名字**（`__puus`/`__pus`）；夸克若改用别的标记名，
+   判定要跟着改（口径写在 `lib/browser-login.js` 的 `classifySession` 一处）。
+3. `du`/`search --glob` 这类命令会遍历目录树（有上限）—— 只读，不抓正文。
+4. 正则护栏是**启发式 + 超时**两层：宁可误杀（报 errno=2）也不放过卡死进程。
+5. 本批**未做**任何写操作实测（rm/mv/rename/put/offline/share 修改）——
+   按约定等用户拍板后再做。

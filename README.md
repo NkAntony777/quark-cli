@@ -89,14 +89,14 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 | 命令 | 形态 | 说明 |
 |---|---|---|
 | `transfer` | `quark transfer <url> [--pwd CODE] [--dry-run] [--yes]` | 分享转存；成功输出给出落地名字与**权威落地路径**（`savedName` / `savedPaths` / `landingDir` / `workdir`）。落地目录由夸克决定（实测是「来自：分享」），路径取自 `file/info` 的 `full_path` |
-| `search` | `quark search <keyword> [--regex] [--limit N]` | 按名字找网盘内路径。默认走夸克原生检索；`--regex` 改为遍历后正则过滤（带上限） |
+| `search` | `quark search <keyword> [--regex\|--glob] [--fields A,B] [--limit N]` | 按名字找网盘内路径。默认走夸克原生检索；`--regex` 遍历后正则过滤（带上限）；`--glob` 支持 `*`/`?`（原生检索只支持字面量，故客户端精确过滤）；`--fields` 只输出指定字段 |
 | `ls` | `quark ls [path]` | 列目录。**单文件路径也返回该文件自身**，结果可直接喂给 `get` |
-| `get` | `quark get <path> [-o dir] [--resume] [--force]` | 分块下载（Range）+ **size 校验** + **断点续传**；输出 `size` / `verified` / `md5` / `md5Match`。**前提是「网页版登录态」**（见「已知限制」）；直连被 CDN 拒绝时自动切浏览器腿 |
+| `get` | `quark get <path> [-o dir] [--resume] [--force] [--dry-run] [--progress]` | 分块下载（Range）+ **size 校验** + **断点续传**；输出 `size` / `verified` / `md5` / `md5Match` 与**落盘路径**。`--dry-run` 只报将要下什么、落哪；`--progress` 写 stderr。**前提是「网页版登录态」**（见「已知限制」）；直连被 CDN 拒绝时自动切浏览器腿 |
 | `doctor` | `quark doctor` | 体检：配置 / 登录态 / 接口可达性。`ok=false` 时退出码非 0 |
 | `verify` | `quark verify <本地文件> [--path <网盘路径>]` | 把本地已下载的文件与网盘权威元数据（size + md5）逐项比对，输出 `verified` / `md5Match` / `md5Obfuscated` / 文件头 |
-| `error` | `quark error <code>` | 离线查结构化错误码 |
-| `login` | `quark login [--qr]` | 写入登录态。默认从环境变量或标准输入读（**不接受命令行明文 Cookie**）；`--qr` 走扫码登录（起专用 Chrome + CDP 读全部 cookie） |
-| `profile` | `quark profile` | 列出 profile（Cookie 掩码） |
+| `error` | `quark error <code>` / `quark error --list` | 离线查结构化错误码；`--list` 列出全部（23 条），`--verbose` 才附内部细节 |
+| `login` | `quark login [--qr\|--cdp] [--port N]` | 写入登录态。默认从环境变量或标准输入读（**不接受命令行明文 Cookie**）；`--qr` 扫码（**APP 会话，不能下载**）；`--cdp` 从已运行的 Chrome 调试端口抓**网页版会话**（能下载，只读且不关那个实例） |
+| `profile` | `quark profile [list|use <name>|unset]` | 列出 / 切换 / 取消 profile（Cookie 掩码）。`use` 只切到**已存在**的 profile，不存在则报错（不静默新建空 profile） |
 | `share` | `quark share set <path> [--pwd CODE] [--expire-days N] [--yes] | quark share cancel <shareId>... | quark share list` | 分享管理：建 / 取消 / 列我的分享。**顶层命令 + 三动作，缺省动作 = `list`**（与 bdp 同口径）。建分享走 `--yes` 闸门；提取码由使用者自备（`--pwd` / `QUARK_PWD`），本 CLI 不生成也不回显 |
 | `mkdir` | `quark mkdir <网盘内路径> [--yes]` | 新建目录（**幂等**：已存在返回 `exists:true`、退出码 0）。**不自动补建多级父目录** —— 父目录必须已存在 |
 | `rm` | `quark rm <路径> [...] [--dry-run] [--yes]` | 删除（批量，逐条独立）。删除**不可逆**，必须 `--yes`；部分失败 → `ok:false` + `reason:partial-failure` + 退出码 9；拒绝删网盘根目录 |
@@ -154,6 +154,21 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
   "meta": { "command": "transfer", "version": "0.1.0", "profile": "default", "elapsedMs": 3 }
 }
 ```
+
+## 写操作护栏（`lib/guard.js`）
+
+| 护栏 | 触发条件 | 拒绝时 |
+|---|---|---|
+| 拒绝**上传**凭证类本地文件 | 文件名是 `config.json`/`.env`/`.npmrc`/`id_rsa`/`.pem`… 或落在配置目录/浏览器会话目录内 | `errno=2` |
+| 拒绝**写入**凭证类本地路径 | 同上（下载覆盖凭证文件） | `errno=2` |
+| 拒绝**删除网盘根目录** | 目标是 `/` | `errno=2` |
+| 用户正则**长度上限** | > 1000 字符 | `errno=2` |
+| 用户正则**灾难性回溯** | 嵌套量词（`(.+)+`）或同层重叠交替（`(a|a)*b`） | `errno=2` |
+| 用户正则**执行超时** | worker 线程跑、主线程硬超时（默认 2000 ms） | `errno=2` |
+
+另外：**未知选项会报错**（不再静默丢弃 —— 静默丢弃是假绿灯：用户以为开关生效了，
+实际按默认行为跑）；**远端可控字段**（文件名等）会去掉终端控制字符；
+**配置布局类本地路径**在信封里脱敏（但 `localPath` 保留 —— 那是 Agent 要用的产物路径）。
 
 ## 退出码
 
@@ -254,6 +269,17 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
   本 CLI **不提供 `cp`**；现实替代路径是 `get` + `put`（下载再上传，`put` 待实测）。
 - **改名接口的响应是空对象**：成功与否要再查一次列表确认，不能只看响应体。
 - **夸克的 member 接口不返回昵称**：`quota` 的 `username` 恒为空字符串（本 CLI 不编造）。
+- **下载能力取决于会话类型（夸克侧机制，不是本 CLI 的缺陷）**：
+
+  | 会话类型 | cookie 标记 | 能不能下载 |
+  |---|---|---|
+  | 网页版登录 | `__pus` + **`__puus`** | **能**（直链 206/200） |
+  | APP 扫码（UOP CAS） | 只有 `__pus`（**没有** `__puus`） | **不能**（CDN 回调 403） |
+
+  `quark doctor` 会直接报 `login.sessionType` 与 `login.canDownload`；
+  `quark login --qr` 也会提示「扫码会话不能下载」。
+  要下载用 `quark login --cdp --port <端口>`：从**已登录网页版**的 Chrome 调试端口抓会话
+  （**只读**，且**不关闭**那个实例）。
 - **`du` 不是磁盘占用**：是各文件 `size` 之和（夸克的 size 是文件字节数，目录 size 为 0）。
 
 ## 与 bdp 的差异（口径对齐的具体位置）

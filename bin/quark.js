@@ -136,12 +136,72 @@ function parseArgs(argv) {
     i += 1;
   }
 
-  // 命令名确定后，剔除不认识的选项（防止 --pwd 写到别的命令上）
+  // 命令名确定后，**未知选项要报错**（不再静默丢弃）。
+  //
+  // 为什么：静默丢弃是"假绿灯" —— 用户以为 `--output x` 生效了，实际被丢掉，
+  // 于是命令按默认行为跑（可能写到错误的目录 / 跳过了预期的开关）。
+  // bdp 同样把未知选项判为错误（bin/bdp.js 的 validateFlags）。
   const known = knownFor(command);
-  for (const key of Object.keys(flags)) {
-    if (!known.has(key)) delete flags[key];
+  const unknown = Object.keys(flags).filter((key) => !known.has(key));
+  if (unknown.length) {
+    const e = new Error(
+      "未知选项：" + unknown.map((k) => "--" + k).join("、") +
+        "（本命令支持的选项：" +
+        Array.from(known).sort().map((k) => "--" + k).join("、") + "）"
+    );
+    e.errno = 2;
+    e.extra = { unknownOptions: unknown };
+    throw e;
   }
   return { command, positional, flags };
+}
+
+/**
+ * **宽松**解析：只抽 flag，不校验未知选项。
+ *
+ * 用途：未知选项已经让 parseArgs 抛错了，但失败信封里仍要带上
+ * 用户实际用的 --json / --profile / --json-file —— 否则错误输出
+ * 会用错通道（该给 JSON 的给了文本），调用方更难判定。
+ *
+ * @param {string[]} argv
+ * @returns {object} flags（含 __command）
+ */
+function parseArgsLenient(argv) {
+  const flags = {};
+  const list = Array.isArray(argv) ? argv.map(String) : [];
+  let command = null;
+  for (let i = 0; i < list.length; i++) {
+    const arg = list[i];
+    if (arg === "--") break;
+    if (arg.startsWith("--")) {
+      const body = arg.slice(2);
+      const eq = body.indexOf("=");
+      const name = eq >= 0 ? body.slice(0, eq) : body;
+      let value = eq >= 0 ? body.slice(eq + 1) : null;
+      if (name === "help" || name === "version") {
+        flags[name] = true;
+        continue;
+      }
+      if (value === null) {
+        if (BOOLEAN_FLAGS.has(name)) {
+          value = true;
+        } else {
+          const next = list[i + 1];
+          if (next === undefined || String(next).startsWith("--")) {
+            value = true;
+          } else {
+            value = String(next);
+            i += 1;
+          }
+        }
+      }
+      flags[name] = value;
+      continue;
+    }
+    if (command === null && !arg.startsWith("-")) command = arg;
+  }
+  flags.__command = command;
+  return flags;
 }
 
 /**
@@ -150,12 +210,35 @@ function parseArgs(argv) {
  * @param {object} opts { json, noMeta, jsonCtx, jsonFile }
  */
 function emit(payload, opts = {}) {
-  const safe = sanitize.maskCredentialFields(sanitize.redactSecrets(payload));
+  // 出口顺序有讲究：
+  //   ① redactSecrets       —— 凭证**值**打码（注册式 + 模式式）
+  //   ② maskCredentialFields —— 凭证**字段名**打码（cookie/passcode/token…）
+  //   ③ redactEnvelopePaths  —— 本地绝对路径脱敏（网盘路径**不受影响**）
+  //   ④ sanitizeRemoteFields —— 远端可控文本（文件名等）去控制字符
+  // 顺序：先打码再脱敏，避免脱敏过程把已打码的内容还原出来。
+  const safe = sanitize.maskCredentialFields(
+    sanitize.redactEnvelopePaths(
+      sanitize.sanitizeRemoteFields(
+        sanitize.redactSecrets(payload)
+      )
+    )
+  );
   const withOk = Object.assign({ ok: !safe.error }, safe);
   const final = withMeta(withOk, Object.assign({}, opts.jsonCtx, { noMeta: opts.noMeta }));
   const json = JSON.stringify(final, null, 2);
   if (opts.jsonFile) {
+    // --json-file：写 UTF-8 文件（绕开控制台编码），0600 + ACL 收紧
     fs.writeFileSync(opts.jsonFile, json, { encoding: "utf-8", mode: 0o600 });
+    try {
+      require("../lib/file-perm").hardenFileMode(opts.jsonFile);
+    } catch (e) {
+      try {
+        process.stderr.write(
+          "[WARN] 无法收紧文件 ACL（" + ((e && e.message) || e) + "）：" + opts.jsonFile +
+            "\n       同机其他用户可能读到该文件内容（Windows 上 mode:0o600 不收紧 ACL）。\n"
+        );
+      } catch { /* 忽略 */ }
+    }
     console.log(opts.jsonFile);
     return;
   }
@@ -277,24 +360,48 @@ async function cmdSearch(args, ctx) {
   const { client, cred } = makeClient(args.flags);
   assertLoggedIn(cred);
   const limit = Number(args.flags.limit || 100);
+  // --fields：只保留指定字段（Agent 侧按需裁剪，减少上下文体积）。
+  // ⚠️ 校验必须在**发请求之前** —— 参数错就别去打扰远端。
+  const fields = typeof args.flags.fields === "string"
+    ? args.flags.fields.split(",").map((x) => x.trim()).filter(Boolean)
+    : [];
+  const ALL_FIELDS = ["name", "path", "fid", "type", "size"];
+  const keep = fields.length ? fields : ALL_FIELDS;
+  for (const f of keep) {
+    if (!ALL_FIELDS.includes(f)) {
+      const e = new Error(
+        "未知的 --fields 字段：" + f + "（可用：" + ALL_FIELDS.join(", ") + "）"
+      );
+      e.errno = 2;
+      throw e;
+    }
+  }
   const result = await filesLib.searchFiles(client, keyword, {
     regex: toBool(args.flags.regex),
+    glob: toBool(args.flags.glob),
     limit: Number.isFinite(limit) && limit > 0 ? limit : 100,
     maxFiles: Number(args.flags["max-files"]) || undefined,
     maxDepth: Number(args.flags["max-depth"]) || undefined,
   });
-  const entries = result.entries.map((e) => ({
-    name: e.name,
-    path: e.path || null,
-    fid: e.fid,
-    type: e.type,
-    size: e.size,
-  }));
+  const entries = result.entries.map((e) => {
+    const row = {
+      name: e.name,
+      path: e.path || null,
+      fid: e.fid,
+      type: e.type,
+      size: e.size,
+    };
+    const out = {};
+    for (const f of keep) out[f] = row[f];
+    return out;
+  });
   emit({
     keyword,
     mode: result.mode,
     count: entries.length,
+    limit: Number.isFinite(limit) && limit > 0 ? limit : 100,
     truncated: result.truncated === true,
+    fields: keep,
     entries,
   }, Object.assign({}, ctx, {
     text: (r) => {
@@ -349,12 +456,36 @@ async function cmdGet(args, ctx) {
   }
   const { client, cred } = makeClient(args.flags);
   assertLoggedIn(cred);
+  // 默认落盘目录：**当前工作目录**（显式写进输出，Agent 才知道文件落哪了）
   const destDir = typeof args.flags.output === "string" ? args.flags.output : process.cwd();
   const resolved = await filesLib.resolvePath(client, p, {});
   if (resolved.isDir) {
     const e = new Error("目标是目录，不能直接下载：" + filesLib.joinPath(resolved.segments));
     e.errno = 2;
     throw e;
+  }
+  const fileName = downloadLib.safeFileName(resolved.entry.name);
+  const targetPath = path.join(path.resolve(destDir), fileName);
+  // --dry-run：只报将要下什么、落哪，不发下载请求。
+  if (toBool(args.flags["dry-run"])) {
+    const info = await downloadLib.resolveDownloadInfo(client, resolved.entry);
+    emit({
+      dryRun: true,
+      path: filesLib.joinPath(resolved.segments),
+      fid: resolved.fid,
+      name: resolved.entry.name,
+      size: info.size,
+      md5: info.md5 || null,
+      localPath: targetPath,
+      destDir: path.resolve(destDir),
+      transport: "http",
+    }, Object.assign({}, ctx, {
+      text: (r) => {
+        console.log("[dry-run] 将下载 " + r.path + " → " + r.localPath);
+        console.log("  size=" + r.size + "（未实际下载）");
+      },
+    }));
+    return 0;
   }
   const result = await downloadLib.downloadFile({
     client,
@@ -363,6 +494,19 @@ async function cmdGet(args, ctx) {
     resume: toBool(args.flags.resume),
     force: toBool(args.flags.force),
     chunkSize: Number(args.flags["chunk-size"]) || undefined,
+    // 并发分片数（默认 1 = 顺序下载；夸克直链对并发没保证，保守默认）
+    concurrency: Number(args.flags.concurrency) || undefined,
+    // 进度回调（写到 stderr，不污染 JSON 信封）
+    onProgress: toBool(args.flags.progress)
+      ? (p) => {
+          try {
+            process.stderr.write(
+              "[get] " + (p.bytes || 0) + "/" + (p.total || "?") + " B" +
+              (p.chunks ? "  分片 " + p.chunks : "") + "\n"
+            );
+          } catch { /* 忽略 */ }
+        }
+      : undefined,
     profileDir: path.join(paths.homeDir(), "web-profile"),
     // 浏览器腿优先**复用**已在跑的网页登录态实例（默认 9528）；
     // 没有就自己起一个（带 web-profile）。
@@ -374,7 +518,8 @@ async function cmdGet(args, ctx) {
     name: resolved.entry.name,
   }, result), Object.assign({}, ctx, {
     text: (r) => {
-      console.log("已下载：" + r.localPath);
+      // 文本通道脱敏本地路径（JSON 信封保留原值 —— 那是 Agent 要用的产物路径）
+      console.log("已下载：" + sanitize.redactLocalPaths(r.localPath));
       console.log("size=" + r.size + " verified=" + r.verified + " md5=" + r.md5 + " md5Match=" + r.md5Match);
     },
   }));
@@ -444,9 +589,23 @@ function r_ok(result) {
 }
 
 async function cmdError(args, ctx) {
+  const verbose = toBool(args.flags.verbose);
+  // --list：离线列出全部已登记的错误码（不查任何码）。
+  if (toBool(args.flags.list)) {
+    const list = errorCodes.listErrors({ verbose });
+    emit({ count: list.length, errors: list }, Object.assign({}, ctx, {
+      text: (r) => {
+        console.log("已知错误码 " + r.count + " 条：");
+        for (const e of r.errors) {
+          console.log("  " + String(e.code).padStart(7) + "  " + e.severity.padEnd(11) + "  " + e.name);
+        }
+      },
+    }));
+    return 0;
+  }
   const code = args.positional[0];
   if (!code) {
-    const e = new Error("缺少错误码。用法: quark error <code>");
+    const e = new Error("缺少错误码。用法: quark error <code> | quark error --list");
     e.errno = 2;
     throw e;
   }
@@ -468,6 +627,52 @@ async function cmdError(args, ctx) {
 }
 
 async function cmdLogin(args, ctx) {
+  // ── 方式 A2：从已在运行的 Chrome 抓**网页版**会话（CDP）────────
+  //
+  // 为什么要有它：网页版登录会话是 `get` 直连下载的**硬前提**（APP 扫码会话过不了
+  // 夸克下载 CDN 的鉴权回调）。此前取得它的方式只存在于一次性脚本里，
+  // 现在固化成命令面的一条路径。
+  //
+  // 边界：**只读**（读 cookie，不导航不点击）、**不关闭**那个 Chrome 实例
+  //（它是用户的登录会话，后续还要续用）。
+  if (toBool(args.flags.cdp)) {
+    const { captureFromCdp } = require("../lib/browser-login");
+    const captured = await captureFromCdp({
+      port: Number(args.flags.port) || 9528,
+      timeoutMs: Number(args.flags.timeout) || 15000,
+    });
+    if (!captured.cookie) {
+      const e = new Error(
+        "CDP 端口上没抓到 quark.cn 的 cookie（可能该实例还没登录过 pan.quark.cn）"
+      );
+      e.errno = 3;
+      throw e;
+    }
+    sanitize.registerSecret(captured.cookie);
+    const profile = config.setCookie(args.flags.profile, captured.cookie);
+    emit({
+      profile,
+      cookie: "***set***",
+      source: "cdp",
+      cdpPort: captured.port,
+      cookieNames: captured.cookieNames,
+      cookieCount: captured.cookieNames.length,
+      sessionType: captured.sessionType,
+      canDownload: captured.canDownload,
+      configFile: config.CONFIG_FILE,
+    }, Object.assign({}, ctx, {
+      text: (r) => {
+        console.log("已从 CDP 端口 " + r.cdpPort + " 抓取会话，写入 profile " + r.profile + "（掩码，不回显）");
+        console.log("  cookie 名字（" + r.cookieCount + " 个）：" + r.cookieNames.join(", "));
+        console.log("  会话类型: " + r.sessionType +
+          (r.canDownload === true ? "（网页版会话，可用于下载）" :
+            r.canDownload === false ? "（APP 会话，**不能下载**）" : ""));
+        console.log("  配置文件: " + r.configFile);
+      },
+    }));
+    return 0;
+  }
+
   // ── 方式 A：扫码登录（浏览器辅助）────────────────────────────
   // 夸克的关键会话 cookie（__pus/__puus）是 HttpOnly，页面里读不到，
   // 所以起一个**专用** Chrome 实例，通过 CDP 读全部 cookie（Chrome 自己解密）。
@@ -485,16 +690,23 @@ async function cmdLogin(args, ctx) {
     });
     sanitize.registerSecret(result.cookie);
     const profile = config.setCookie(args.flags.profile, result.cookie);
+    const { classifySession } = require("../lib/browser-login");
+    const cls = classifySession(result.cookies);
     emit({
       profile,
       cookie: "***set***",
       source: "qr",
       cookieCount: result.cookies.length,
+      sessionType: cls.sessionType,
+      canDownload: cls.canDownload,
       configFile: config.CONFIG_FILE,
     }, Object.assign({}, ctx, {
       text: (r) => {
         console.log("扫码登录成功，profile " + r.profile + " 已写入（cookie 掩码，不回显）");
         console.log("配置文件: " + r.configFile);
+        console.log("⚠️ 扫码得到的是 **APP 会话**：可以浏览/转存，但**不能下载**");
+        console.log("   （夸克下载 CDN 的鉴权回调只认网页版登录会话 —— 夸克侧机制，非本 CLI 缺陷）");
+        console.log("   要下载请用：quark login --cdp --port 9528（从已登录的网页版 Chrome 抓会话）");
       },
     }));
     return 0;
@@ -535,8 +747,35 @@ async function cmdLogin(args, ctx) {
 }
 
 async function cmdProfile(args, ctx) {
+  // 顶层命令 + 三动作（list / use / unset），缺省动作 = list（与 bdp 同口径）。
+  const action = args.positional[0] || "list";
+  if (action === "use") {
+    const name = args.positional[1];
+    if (!name) {
+      const e = new Error("缺少 profile 名。用法: quark profile use <name>");
+      e.errno = 2;
+      throw e;
+    }
+    const active = config.useProfile(name);
+    emit({ profile: active }, Object.assign({}, ctx, {
+      text: (r) => console.log("已切换到 profile: " + r.profile),
+    }));
+    return 0;
+  }
+  if (action === "unset") {
+    config.unsetProfile();
+    emit({ profile: null }, Object.assign({}, ctx, {
+      text: () => console.log("已切回默认 profile"),
+    }));
+    return 0;
+  }
+  if (action !== "list") {
+    const e = new Error("未知 profile 动作：" + action + "（可用：list / use / unset）");
+    e.errno = 2;
+    throw e;
+  }
   const rows = config.listProfiles();
-  emit({ profiles: rows, count: rows.length }, Object.assign({}, ctx, {
+  emit({ profiles: rows, count: rows.length, active: config.getProfile() }, Object.assign({}, ctx, {
     text: (r) => {
       for (const p of r.profiles) {
         console.log((p.active ? "* " : "  ") + p.profile + "  cookie=" + (p.cookie || "(未设置)") + "  来源=" + p.cookieSource);
@@ -984,7 +1223,28 @@ async function cmdHelp(args, ctx) {
 // ── 主流程 ───────────────────────────────────────────────────────────
 
 async function main(argv) {
-  const args = parseArgs(argv);
+  // parseArgs 可能因**未知选项**抛错（errno=2）。
+  // 它必须走与其它用法错误**同一条**失败出口（结构化信封 + 退出码 2），
+  // 而不是变成未捕获异常（那样进程会以 1 退出、输出是 Node 的堆栈）。
+  let args;
+  try {
+    args = parseArgs(argv);
+  } catch (err) {
+    const flags = parseArgsLenient(argv);
+    const json = toBool(flags.json);
+    const ctx = {
+      json,
+      noMeta: toBool(flags["no-meta"]),
+      verbose: toBool(flags.verbose),
+      jsonCtx: {
+        command: flags.__command || null,
+        profile: flags.profile || config.defaultProfile(),
+        startedAt: startedAtRef,
+      },
+      jsonFile: typeof flags["json-file"] === "string" ? flags["json-file"] : null,
+    };
+    return fail(err, ctx);
+  }
   const flags = args.flags;
   const json = toBool(flags.json);
   const noMeta = toBool(flags["no-meta"]);

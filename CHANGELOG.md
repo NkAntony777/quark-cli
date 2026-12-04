@@ -4,6 +4,58 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 第 0 批 · 契约硬化与只读能力补齐（2026-12-04 10:20 CST，未发布）
+
+### 契约硬化（A 组）
+
+- **未知选项现在报错**（`errno=2`，并在错误里列出该命令支持的选项）：
+  此前未知选项被**静默丢弃** —— 假绿灯（用户以为开关生效了，实际按默认行为跑）。
+  实现要点：`parseArgs` 抛出的错走**同一条结构化失败出口**（否则退出码是 1、输出是 Node 堆栈）；
+  新增 `parseArgsLenient()` 只为在构造失败信封时拿到用户实际用的 `--json`/`--profile`/`--json-file`。
+- **`--json-file` 补 ACL 收紧**：写完文件后调 `lib/file-perm.js` 的 `hardenFileMode()`，
+  失败时写 stderr 警告（Windows 上 `mode:0o600` 不收紧 ACL）。失败路径也会写文件。
+- **`--profile` 全局生效**（命令前后皆可，任何命令都认）—— 这两项在上一批已修，本批补回归测试钉住。
+
+### 护栏与净化（B 组）
+
+- **新增 `lib/guard.js`**（后续一切写操作的地基）：
+  拒绝上传/写入凭证类本地文件；拒绝删除网盘根目录；用户正则长度上限 1000 字符；
+  检测灾难性回溯（**嵌套量词 + 同层重叠交替两类**）；正则执行放 worker 线程并设硬超时（默认 2000 ms，
+  `QUARK_REGEX_TIMEOUT_MS` 可调）—— 静态启发式必有漏网，漏网的代价是进程被卡死。
+- **`lib/sanitize.js` 扩展**：新增控制字符净化（`sanitizeControl` / `sanitizeRemoteFields` 等），
+  远端可控字段（文件名）不再原样进终端与 Agent 上下文；新增本地路径脱敏（`redactLocalPaths` / `redactEnvelopePaths`）。
+  刻意**不**脱敏 `localPath` —— 那是 Agent 下载后要用的产物路径，脱敏了等于把下载结果变得不可用。
+
+### 下载会话口径（C 组）
+
+- **`doctor` 新增 `login.sessionType` 与 `login.canDownload`**（实测口径）：
+  网页版登录会话（含 `__puus`）**能下载**；APP 扫码会话（只有 `__pus`、**没有** `__puus`）**不能下载**。
+  ⇒ 这属**夸克侧机制**，不是本 CLI 的缺陷；此前用户只能看到一句没头没尾的 403。
+- **`login --qr` 的输出明确提示**「扫码得到的是 APP 会话：可以浏览/转存，但不能下载」。
+- **新增 `quark login --cdp --port <端口> [--profile <名>]`**：从**已运行的** Chrome 调试端口抓取网页版会话。
+  **只读**（读 cookie，不导航不点击）、**不关闭**那个实例（实测抓取前后同一进程 pid 33636）。
+
+### 只读能力与命令行补齐（D 组）
+
+- `error --list`：离线列出全部 23 条错误码（`--verbose` 才附内部细节）。
+- `profile use <name>` / `profile unset`：切换/取消 profile；`use` 只切到**已存在**的 profile，
+  不存在则报错（不静默新建空 profile —— 那会让写操作打到错误的账号）。
+- `search --glob`（支持 `*`/`?`）、`search --fields`（只输出指定字段）、
+  以及分页元数据（`limit` / `fields`）。
+- `get --dry-run`（只报将要下什么、落哪）、`get --progress`（进度写 stderr）、`get --concurrency`；
+  并明确输出**默认落盘目录**（当前工作目录）。
+
+### 测试与证据
+
+- 测试：**149 tests / 149 pass / 0 fail**（上一批 118 → 本批新增 31 条）。
+- 「修复前红」实测：把本批新测试复制到 **master（未修版本）** 上跑 → **149 tests / 20 fail**，
+  20 条逐条落到具体断言（不是加载失败）。
+- 证据：`docs/evidence/2026-12-04T02-20-00Z_batch0_hardening.txt`。
+
+### 本批未做
+
+按约定**未做任何写操作实测**（rm/mv/rename/put/offline/share 修改）—— 等拍板后再做。
+
 ## [0.1.0] - 2026-12-04
 
 首个版本（里程碑一）。命令形态、输出信封、退出码语义与结构化错误码对齐 bdp
