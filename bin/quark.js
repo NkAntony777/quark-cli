@@ -24,6 +24,7 @@ const paths = require("../lib/paths");
 const { createClient } = require("../lib/api");
 const shareLib = require("../lib/share");
 const shareManage = require("../lib/share-manage");
+const writeOps = require("../lib/write-ops");
 const commandsLib = require("../lib/commands");
 const filesLib = require("../lib/files");
 const downloadLib = require("../lib/download");
@@ -642,6 +643,130 @@ async function cmdShare(args, ctx) {
   throw e;
 }
 
+
+// ── mkdir / rm / mv / rename：盘内写操作 ───────────────────────────────
+async function cmdMkdir(args, ctx) {
+  const target = args.positional[0];
+  if (!target) {
+    const e = new Error("缺少目标路径。用法: quark mkdir <网盘内路径> [--yes]");
+    e.errno = 2;
+    throw e;
+  }
+  const { client, cred } = makeClient(args.flags);
+  assertLoggedIn(cred);
+  const result = await writeOps.makeDir(client, {
+    path: target,
+    confirm: toBool(args.flags.yes),
+  });
+  emit(result, Object.assign({}, ctx, {
+    text: (r) => {
+      if (r.exists) {
+        console.log("目录已存在: " + r.path);
+        return;
+      }
+      console.log("目录已创建: " + r.path);
+      if (r.visible === false) {
+        console.log("（提示：夸克的列表有索引延迟，约几秒后 ls 才能看到）");
+      }
+    },
+  }));
+  return 0;
+}
+
+async function cmdRm(args, ctx) {
+  const paths = args.positional.slice();
+  if (!paths.length) {
+    const e = new Error("缺少要删除的路径。用法: quark rm <路径> [...] [--yes]");
+    e.errno = 2;
+    throw e;
+  }
+  const { client, cred } = makeClient(args.flags);
+  assertLoggedIn(cred);
+  const dryRun = toBool(args.flags["dry-run"]);
+  const result = await writeOps.deletePaths(client, {
+    paths,
+    dryRun,
+    confirm: toBool(args.flags.yes),
+  });
+  if (result.dryRun) {
+    emit(result, Object.assign({}, ctx, {
+      text: (r) => {
+        console.log("[dry-run] 将删除以下路径（未实际删除）：");
+        for (const p of r.paths) console.log("  " + p);
+      },
+    }));
+    return 0;
+  }
+  // 部分失败：顶层 ok=false + error + reason=partial-failure（与 bdp 同口径）
+  const payload = Object.assign({}, result);
+  if (result.failed > 0) {
+    payload.error = result.failed + " 个路径删除失败";
+    payload.reason = "partial-failure";
+  }
+  emit(payload, Object.assign({}, ctx, {
+    text: (r) => {
+      for (const it of r.results) {
+        if (it.ok) console.log("已删除 " + it.path);
+        else console.error("[ERROR] 删除失败 " + it.path + ": " + it.error);
+      }
+      console.log("共删除 " + r.deleted + " 个，失败 " + r.failed + " 个。");
+    },
+  }));
+  // 部分失败 → 非 0 退出码（errno=9 批量部分失败）
+  return result.failed > 0 ? 9 : 0;
+}
+
+async function cmdMv(args, ctx) {
+  const src = args.positional[0];
+  const dst = args.positional[1];
+  if (!src || !dst) {
+    const e = new Error("用法: quark mv <源路径> <目标目录> [--yes]");
+    e.errno = 2;
+    throw e;
+  }
+  const { client, cred } = makeClient(args.flags);
+  assertLoggedIn(cred);
+  const result = await writeOps.moveEntry(client, {
+    src,
+    dst,
+    confirm: toBool(args.flags.yes),
+  });
+  emit(result, Object.assign({}, ctx, {
+    text: (r) => console.log("已移动: " + r.src + " → " + r.dst),
+  }));
+  return 0;
+}
+
+async function cmdRename(args, ctx) {
+  const target = args.positional[0];
+  const newName = args.positional[1];
+  if (!target || !newName) {
+    const e = new Error("用法: quark rename <网盘内路径> <新名字> [--yes]");
+    e.errno = 2;
+    throw e;
+  }
+  const { client, cred } = makeClient(args.flags);
+  assertLoggedIn(cred);
+  const confirm = toBool(args.flags.yes);
+  const result = await writeOps.renameEntry(client, {
+    path: target,
+    newName,
+    dryRun: !confirm,
+    confirm,
+  });
+  emit(result, Object.assign({}, ctx, {
+    text: (r) => {
+      for (const it of r.results) {
+        if (it.skipped) console.log("名称未变: " + it.from);
+        else if (it.dryRun) console.log("[dry-run] " + it.from + " → " + it.to);
+        else console.log("已重命名: " + it.from + " → " + it.to);
+      }
+      if (r.dryRun) console.log("提示：加 --yes 才会真正改名");
+    },
+  }));
+  return 0;
+}
+
 // ── whoami：当前登录态 / profile / 账号信息 ─────────────────────────────
 async function cmdWhoami(args, ctx) {
   const cred = config.resolveCredentials(args.flags.profile);
@@ -862,6 +987,10 @@ async function main(argv) {
     case "login": return cmdLogin(args, ctx);
     case "profile": return cmdProfile(args, ctx);
     case "share": return cmdShare(args, ctx);
+    case "mkdir": return cmdMkdir(args, ctx);
+    case "rm": return cmdRm(args, ctx);
+    case "mv": return cmdMv(args, ctx);
+    case "rename": return cmdRename(args, ctx);
     case "whoami": return cmdWhoami(args, ctx);
     case "config": return cmdConfig(args, ctx);
     case "help": return cmdHelp(args, ctx);

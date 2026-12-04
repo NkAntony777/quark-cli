@@ -7,16 +7,17 @@
 > 计数可复算：bdp 侧从 `baiduwangpan-cli/bin/bdp.js` 的 `^cmds.<name> =` 去重抽取（41 条）；
 > quark-cli 侧从本仓 `bin/quark.js` 的命令分发抽取（9 条）。分类覆盖 41/41、无重复。
 
-## 计数（现算，2026-12-04，P1 批次落地后重算）
+## 计数（现算，2026-12-04，P1 + P2 两批落地后重算）
 
 | 项 | 数 |
 |---|---|
 | bdp 顶层命令（`bin/bdp.js` 的 `cmds.*` 去重计数） | **41** |
-| quark-cli 命令（本仓 `lib/commands.js` 命令目录） | **13**（P1 前 9，P1 新增 4） |
-| 其中与 bdp 同名同义、已对齐 | **12**（P1 前 8，P1 新增 `share`/`whoami`/`config`/`help`） |
+| quark-cli 命令（本仓 `lib/commands.js` 命令目录） | **17**（初始 9 → P1 +4 → P2 +4） |
+| 其中与 bdp 同名同义、已对齐 | **16**（初始 8 → P1 +4 → P2 +4） |
 | quark-cli 独有（bdp 无等价物） | **1**（`verify`） |
 | 百度群聊专有（夸克无对应能力，N/A） | **7** |
-| 夸克侧**待补齐** | **22**（P1 前 26，P1 补齐 4） |
+| 夸克侧**待补齐** | **18**（初始 26 → P1 补 4 → P2 补 4） |
+| **夸克侧无对应接口**（不是差距，是后端没有） | **1**（`cp`） |
 
 > 计数口径：quark-cli 侧从 `lib/commands.js` 的命令目录取（**唯一事实来源**，
 > 分发、`--help`、`help <cmd>` 都读它），不再从 `bin/quark.js` 的 switch 里数 ——
@@ -38,6 +39,10 @@
 | `whoami` | `whoami` | **P1 已补齐**：登录态 + profile + 账号信息；凭证明文永不出现 |
 | `config` | `config` | **P1 已补齐**：无子命令；查看 或 `--set <key> <value>`；凭据类键拒绝 `--set` |
 | `help` | `help [command]` | **P1 已补齐**：总览 + 单命令详情页（NOTE/USAGE/OPTIONS/EXAMPLES）；未知命令回 `available[]` |
+| `mkdir` | `mkdir <path> [--yes]` | **P2 已补齐**：幂等（已存在 → `exists:true`，退出码 0）；**不自动补建多级父目录** |
+| `rm` | `rm <path> [...] [--dry-run] [--yes]` | **P2 已补齐**：批量逐条独立；部分失败 → `ok:false` + `reason:partial-failure` + 退出码 9；**删网盘根目录被拒**；夸克侧删除是异步任务，本 CLI 轮询到终态才报成功 |
+| `mv` | `mv <src> <dst> [--yes]` | **P2 已补齐**：顶层 `src/dst/op/renamed/raw`（与 bdp 同构） |
+| `rename` | `rename <path> <新名> [--yes]` | **P2 已补齐**：**默认只预览**（`dryRun:true`），加 `--yes` 才真改（与 bdp 同口径）；顶层 `dryRun/total/succeeded/failed/results[]` |
 
 ## 二、quark-cli 独有（1）
 
@@ -47,15 +52,16 @@
 
 ## 三、夸克侧待补齐（26）——按能力族分组
 
-### A. 写入类（6）：`put` `mkdir` `rm` `mv` `rename` `cp`
+### A. 写入类（6）：`put` `mkdir` `rm` `mv` `rename` `cp` —— 4 条已补齐，1 条待做，1 条无接口
 
 | 夸克侧接口依据 | 状态 |
 |---|---|
-| `POST /1/clouddrive/file/move`（bundle 已见：`{action_type, to_pdir_fid, filelist, exclude_fids}`） | 未实测 |
-| `POST /1/clouddrive/file/delete`（bundle 已见） | 未实测 |
-| 上传链 `file/upload/pre` → `file/upload/auth` → OSS 直传 → `file/upload/finish`（bundle 已见全链） | 未实测（最复杂的一块） |
-| 建目录 | ✅ **已找到**：`POST /1/clouddrive/file` body `{pdir_fid, file_name, dir_path, dir_init_lock}`（bundle index.js 偏移 33800 窗口）。**原"没看到"是未经检索的判断，已修正** |
-| 改名 / 移动 / 删除 | ✅ **已找到**：`file/rename` `{fid,file_name}`、`file/move` `{action_type,to_pdir_fid,filelist,exclude_fids}`、`file/delete` `{action_type,filelist,exclude_fids}` |
+| `POST /1/clouddrive/file/move`（bundle 已见：`{action_type, to_pdir_fid, filelist, exclude_fids}`） | ✅ **P2 已实测并落地**（SYNC=1，finish:true） |
+| `POST /1/clouddrive/file/delete`（bundle 已见） | ✅ **P2 已实测并落地**（ASYNC=2，需轮询 task） |
+| 建目录 `POST /1/clouddrive/file`（`{pdir_fid, file_name, dir_path, dir_init_lock}`） | ✅ **P2 已实测并落地**。⚠️ `dir_init_lock` 必须 `false`：`true` 建的是**上传暂存用的锁定占位目录**（列表里看不到） |
+| 改名 `POST /1/clouddrive/file/rename`（`{fid, file_name}`） | ✅ **P2 已实测并落地**（响应是**空对象**，成功与否要复查列表） |
+| 上传链 `file/upload/pre` → OSS 直传 → `file/upload/auth` → `file/upload/finish`（bundle 已见全链） | ⏳ **未实测** ⇒ **P2b 批次**（最复杂的一块：要算 md5/sha1、直传 OSS、拼 auth_meta）。本轮**不写进实现** |
+| `cp`（复制） | ❌ **夸克侧无此接口**：两个 bundle（约 7 MB 原文）检索 `/1/clouddrive/file/copy` 与 `copy_file` **0 命中**。⇒ **不是差距而是后端没有**；现实替代路径是 `get` + `put` |
 
 ### B. 免下载读取类（6）：`cat` `head` `tail` `grep` `peek` `preview`
 
@@ -134,7 +140,8 @@
 | 批次 | 内容 | 理由 |
 |---|---|---|
 | **P1** ✅ | `share set`/`share cancel`/`share list` / `whoami` / `config` / `help <cmd>` | 接口**已实测**，几乎零风险，直接补齐「分享管理 + 诊断」面。**2026-12-04 已落地**：13 条命令、12 条对齐；证据 `2026-12-04T00-40-00Z_share_endpoints.txt` |
-| **P2** | `put` `mkdir` `rm` `mv` `rename` `cp` | 写接口未实测但 bundle 有据；补齐后 quark-cli 才有完整的盘内写能力 |
+| **P2** ✅ | `mkdir` `rm` `mv` `rename`（+`put` 见 P2b） | **2026-12-04 已落地**：17 条命令、16 条对齐。四个端点均**真实账号实测**过，证据 `2026-12-04T01-05-00Z_write_endpoints.txt`。`cp` 除外（夸克无接口） |
+| **P2b** ⏳ | `put`（上传） | 上传链四步（pre → OSS 直传 → auth → finish）本轮**未实测** ⇒ 不写进实现；待实测后单独做 |
 | **P3** | `quota` `du` | 纯读，`member`/`file/sort` 已实测，最快见效 |
 | **P4** | `cat` `head` `tail` `grep` `peek` `preview` | 依赖「免下载读取」接口能否拿到内容，未实测，**风险最高** |
 | **P5** | `serve --mcp` | Agent 接入面；独立于网盘，可单独做 |

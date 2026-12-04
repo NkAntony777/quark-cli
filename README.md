@@ -98,6 +98,10 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 | `login` | `quark login [--qr]` | 写入登录态。默认从环境变量或标准输入读（**不接受命令行明文 Cookie**）；`--qr` 走扫码登录（起专用 Chrome + CDP 读全部 cookie） |
 | `profile` | `quark profile` | 列出 profile（Cookie 掩码） |
 | `share` | `quark share set <path> [--pwd CODE] [--expire-days N] [--yes] | quark share cancel <shareId>... | quark share list` | 分享管理：建 / 取消 / 列我的分享。**顶层命令 + 三动作，缺省动作 = `list`**（与 bdp 同口径）。建分享走 `--yes` 闸门；提取码由使用者自备（`--pwd` / `QUARK_PWD`），本 CLI 不生成也不回显 |
+| `mkdir` | `quark mkdir <网盘内路径> [--yes]` | 新建目录（**幂等**：已存在返回 `exists:true`、退出码 0）。**不自动补建多级父目录** —— 父目录必须已存在 |
+| `rm` | `quark rm <路径> [...] [--dry-run] [--yes]` | 删除（批量，逐条独立）。删除**不可逆**，必须 `--yes`；部分失败 → `ok:false` + `reason:partial-failure` + 退出码 9；拒绝删网盘根目录 |
+| `mv` | `quark mv <源路径> <目标目录> [--yes]` | 移动。顶层 `src`/`dst`/`op`/`renamed`/`raw`（与 bdp 同构） |
+| `rename` | `quark rename <网盘内路径> <新名字> [--yes]` | 改名（只改名字，不跨目录；跨目录用 `mv`）。**默认只预览**，加 `--yes` 才真改（与 bdp 同口径） |
 | `whoami` | `quark whoami` | 当前登录态、profile 与账号信息（会员等级 / 容量）。凭证明文永不出现 |
 | `config` | `quark config | quark config --set <key> <value>` | 查看配置 / 改可写项（`userAgent` / `apiBase` / `activeProfile`）。**凭据类键拒绝 `--set`**，必须走 `quark login` |
 | `help` | `quark help [command]` | 总览 / 单命令详情页（NOTE → USAGE → OPTIONS → EXAMPLES）。`quark <cmd> --help` 等价于 `quark help <cmd>` |
@@ -233,6 +237,17 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 - **分享提取码由使用者自备**：前端是本地生成 4 位码再放进请求体；本 CLI 改为
   「自备（`--pwd` / `QUARK_PWD`）、不生成、不回显」，带码分享时 `url_type=2`。
 - **分享管理的接口只在网页版会话下验证过**（本轮实测用的是网页版登录会话）。
+- **写操作（mkdir/rm/mv/rename）全部要 `--yes`**，且**确认闸在任何网络请求之前** ——
+  缺它时一个请求都不发（实测口径：`server.requests.length === 0`）。
+  理由：删文件、移文件不可逆，确认必须发生在副作用**之前**，而不是"先删了再问"。
+- **建目录有两个容易踩的坑**（均为实测）：
+  ① `dir_init_lock=true` 建出来的是**上传链的锁定占位目录**，不出现在列表里（`file/search` 能搜到）——
+  本 CLI 固定用 `false`；
+  ② 新建/移动后**列表有索引延迟**（约 4~6 秒），本 CLI 的 `mkdir` 会等目录可见再返回，
+  `mv` 则如实返回并说明。
+- **夸克没有"复制"接口**：bundle（约 7 MB 原文）检索 `file/copy` / `copy_file` **0 命中** ⇒
+  本 CLI **不提供 `cp`**；现实替代路径是 `get` + `put`（下载再上传，`put` 待实测）。
+- **改名接口的响应是空对象**：成功与否要再查一次列表确认，不能只看响应体。
 
 ## 与 bdp 的差异（口径对齐的具体位置）
 

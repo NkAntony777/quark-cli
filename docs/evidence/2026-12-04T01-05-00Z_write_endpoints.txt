@@ -1,0 +1,254 @@
+# 夸克 CLI 盘内写操作端点取证（mkdir / rename / move / delete）
+
+capture_time_utc: 2026-12-04T01:05:00Z（本地 2026-12-04 09:05 CST）
+cli_version: 0.1.0（工作树 feat/p2-write，本地提交，未发布）
+scope: 能力面差距表 P2 批次（盘内写操作）的接口事实
+
+## 本文件的脱敏口径（逐条可核对）
+
+- **分享 token**：写 `<TOKEN>`；**提取码**：写 `<REDACTED>`；**cookie**：只写字段名。
+- 本文件不含任何真实 cookie 值、提取码、分享 token 的值。
+- 本文件不含任何真实网盘数据（文件名只保留本轮自建的测试目录名）。
+
+## 1. 端点清单（方法 / 路径 / body）
+
+依据：夸克 Web 端 4.6.9 前端 bundle 的**真实调用代码**（原始 bundle 在
+`docs/evidence/raw/`，不进 git；sha256 记在 `2026-12-03T16-27-08Z_fetch_log.txt`）。
+下面每条都给出字节偏移与逐字原文。
+
+### 1.1 `POST /1/clouddrive/file` —— 建目录
+
+- Host：`cloudDriveHost`（= drive-pc.quark.cn）；Method：POST
+- **Body**：`{ pdir_fid, file_name, dir_path, dir_init_lock }`
+- 出处：`index.js` 偏移 **34202**（同一窗口还含 file/rename 与 file/delete）
+
+逐字原文：
+
+```
+function J(e){return Object(r.b)(this,void 0,this,Object(I().m((function t(){var n,r,o,s,c,l,u;
+case 0:return n=e.parentFid,r=e.fileName,o=e.dirPath,s=void 0===o?"":o,c=e.dirInitLock,
+l=void 0!==c&&c,t.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/file"),
+method:"POST",headers:{"Content-Type":"application/json"},
+data:{pdir_fid:n,file_name:r,dir_path:s,dir_init_lock:l}});
+case 1:return u=t.v,t.a(2,u.data)}})}))}
+```
+
+### 1.2 `POST /1/clouddrive/file/rename` —— 改名
+
+- **Body**：`{ fid, file_name }`
+- 出处：`index.js` 偏移 **34616**
+
+逐字原文：
+
+```
+function $(e){...Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/file/rename"),
+method:"POST",headers:{"Content-Type":"application/json"},data:{fid:n,file_name:r}});
+case 1:return o=t.v,t.a(2,o.data)}})}))}
+```
+
+### 1.3 `POST /1/clouddrive/file/move` —— 移动
+
+- **Body**：`{ action_type, to_pdir_fid, filelist, exclude_fids }`
+- 出处：`index.js` 偏移 **33260**
+
+逐字原文：
+
+```
+function K(e){...Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/file/move"),
+method:"POST",headers:{"Content-Type":"application/json"},
+data:{action_type:A.SYNC,to_pdir_fid:s,filelist:n,exclude_fids:o}});
+case 1:return c=t.v,t.a(2,c.data)}})}))}
+```
+
+### 1.4 `POST /1/clouddrive/file/delete` —— 删除
+
+- **Body**：`{ action_type, filelist, exclude_fids }`
+- 出处：`index.js` 偏移 **33709**
+
+逐字原文：
+
+```
+function X(e){...Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/file/delete"),
+method:"POST",headers:{"Content-Type":"application/json"},
+data:{action_type:A.ASYNC,filelist:n,exclude_fids:o}});
+case 1:return s=t.v,t.a(2,s.data)}})}))}
+```
+
+### 1.5 `action_type` 枚举
+
+出处：`index.js` 偏移 **38133**：
+
+```
+!function(e){e[e.SYNC=1]="SYNC",e[e.ASYNC=2]="ASYNC"}(A||(A={}))
+```
+
+⇒ **删除用 ASYNC(2)**（前端 X() 函数），**移动用 SYNC(1)**（前端 K() 函数）。
+本 CLI 照此设置默认值。
+
+## 2. 一个**否定结论**：没有"复制"端点
+
+在**两个** bundle（share.js 与 index.js，共约 7 MB 原文）里检索
+`/1/clouddrive/file/copy` 与 `copy_file`：**0 命中**。
+
+⇒ 夸克 Web 端**没有**"复制文件"接口。bdp 的 `cp` 命令在夸克侧**没有对应实现**
+（不像百度有专门的复制接口）。P2 批次因此**不含 `cp`**，
+并在能力差距表里如实标注为「夸克侧无此接口」，而不是硬凑一个。
+
+（复制在夸克侧的现实替代路径是：下载 → 再上传，即 `get` + `put` 的组合。）
+
+## 3. 上传链（`put` 命令的依据，**本轮未实测**）
+
+bundle 里的四步链（原文出处）：
+
+| 步 | 端点 | body | 出处 |
+|---|---|---|---|
+| ① | `POST /1/clouddrive/file/upload/pre` | `{pdir_fid, dir_name, size, file_name, format_type, l_updated_at, l_created_at, sha1?, md5?}` | index.js @ 28843 |
+| ② | OSS 直传 | —（拿 pre 响应里的上传地址与参数直传 OSS） | bundle 下一段 |
+| ③ | `POST /1/clouddrive/file/upload/auth` | `{task_id, auth_info, auth_meta}` | index.js @ 30279 |
+| ④ | `POST /1/clouddrive/file/upload/finish` | `{obj_key, task_id}` | index.js @ 29702 |
+
+另有 `POST /1/clouddrive/file/update/hash` body `{task_id, md5, sha1}`（秒传登记）。
+
+⇒ 这条链比分享管理复杂得多（要算 md5/sha1、直传 OSS、拼 auth_meta）。
+**P2 批次不含 `put`**（本轮未实测 ⇒ 不写进实现）。
+它单列为 P2b，见能力差距表。
+
+## 4. 写操作的安全闸（本 CLI 自加的约束）
+
+四个写命令**全部**要求显式 `--yes`，且 `--yes` 闸门**在任何网络请求之前**：
+缺它时不发任何请求，直接报 `errno=2`（用法错误）。
+理由：删文件、移文件是不可逆的；确认闸必须在**发出副作用之前**生效，
+而不是"先删了再问要不要删"。
+
+（这正是本轮实测抓到的一个真实缺陷：`share set` 的确认闸原本放在路径解析之后，
+缺 `--yes` 会先发请求并报 errno=6「路径不存在」——那是两回事。已修正。）
+
+## 5. 落点与回收
+
+本轮 P2 的实测（真实账号）只在本轮**自建**的测试目录内进行，
+结束后**整目录删除**，用户网盘里不留任何东西。
+具体实物清单见本文件末尾的「实测期间账号状态变化」。
+
+## 6. 实测响应形状（真实账号，2026-12-04）
+
+### 6.1 建目录 `POST /1/clouddrive/file`
+
+```
+{ "finish": true, "fid": "<FID>" }
+```
+
+⚠️ **`dir_init_lock` 决定建出来的是什么东西**（实测对照）：
+
+| `dir_init_lock` | 建出来的东西 | `file/sort` 列表 | `file/search` | 用途 |
+|---|---|---|---|---|
+| `true` | **锁定占位目录** | **看不到** | 能搜到 | **上传链的中间态**（前端建它是为了往里传文件） |
+| `false` | 正常目录 | 能看到 | 能搜到 | **给人用的目录** |
+
+⇒ 本 CLI 的 `mkdir` 固定用 `dir_init_lock=false`。这是实测踩出来的：
+第一次用 `true` 建完，列表里**根本没有**这个目录，差点以为接口没生效。
+
+### 6.2 改名 `POST /1/clouddrive/file/rename`
+
+响应是**空对象** `{}` —— 没有 fid、没有回执、没有 task_id。
+⇒ 成功与否**不能靠响应体判断**，要再查一次列表/搜索确认。
+
+### 6.3 移动 `POST /1/clouddrive/file/move`
+
+```
+{ "task_id": "<TASK_ID>", "finish": true }
+```
+
+⇒ **同步生效**（finish=true 即完成）。但**列表有索引延迟**：移动后立刻 ls
+可能还看不到（实测约 4~6 秒），随后才出现。
+
+### 6.4 删除 `POST /1/clouddrive/file/delete`
+
+```
+{ "task_id": "<TASK_ID>", "finish": false }
+```
+
+⇒ **异步**：必须轮询 `GET /1/clouddrive/task?task_id=..` 到 `status=2` 才算删完。
+任务结果里带 `affected_file_num` / `affected_file_size`（受影响文件数与字节数）：
+
+```
+{ "task_id": "<TASK_ID>", "task_type": 2, "task_title": "删除",
+  "status": 2, "created_at": <TS>, "affected_file_num": 1, "affected_file_size": 0 }
+```
+
+## 7. 真实账号跑通记录（CLI 层，退出码现算现写）
+
+### 7.1 `quark mkdir "/quark-cli-p2-e2e" --yes --json`
+
+```
+{ "ok": true, "path": "/quark-cli-p2-e2e", "created": true, "exists": false,
+  "fid": "<FID>", "visible": true }
+exit=0
+```
+
+再跑一次（**幂等**）：
+
+```
+{ "ok": true, "path": "/quark-cli-p2-e2e", "created": false, "exists": true, "fid": "<FID>" }
+exit=0
+```
+
+### 7.2 `quark rename "<path>" "<新名>" --json`（默认预览）
+
+```
+{ "ok": true, "dryRun": true, "total": 1, "succeeded": 0, "failed": 0,
+  "results": [ { "from": "/quark-cli-p2-e2e", "to": "/quark-cli-p2-e2e-renamed",
+                 "ok": true, "dryRun": true } ] }
+exit=0
+```
+
+加 `--yes` 真改：
+
+```
+{ "ok": true, "dryRun": false, "total": 1, "succeeded": 1, "failed": 0,
+  "results": [ { "from": "...", "to": "...", "ok": true, "op": "rename" } ] }
+exit=0
+```
+
+### 7.3 `quark mv "<src>" "/" --yes --json`
+
+```
+{ "ok": true, "src": "/quark-cli-p2-e2e-renamed/sub", "dst": "/",
+  "op": "move", "renamed": false,
+  "raw": { "task_id": "<TASK_ID>", "finish": true } }
+exit=0
+```
+
+### 7.4 `quark rm "/sub" "/quark-cli-p2-e2e-renamed" --yes --json`
+
+```
+{ "ok": true,
+  "results": [ { "path": "/sub", "ok": true, "taskId": "<TASK_ID>",
+                 "affectedFileNum": 1, "affectedFileSize": 0 },
+               { "path": "/quark-cli-p2-e2e-renamed", "ok": true,
+                 "taskId": "<TASK_ID>", "affectedFileNum": 1, "affectedFileSize": 0 } ],
+  "deleted": 2, "failed": 0 }
+exit=0
+```
+
+### 7.5 删除后的账号状态复核
+
+- `quark ls "/"` → **5 项**（回到本轮开始前的条目数与条目名）；
+- `quark search "quark-cli-p2"` → **count=0**；
+- `quark search "sub"` → **count=0**。
+
+⇒ 本轮在网盘侧**没有留下任何残留**。
+
+## 8. 实测期间的账号状态变化（实物清单）
+
+| # | 动作 | 落点 | 最终状态 |
+|---|---|---|---|
+| 1 | 探测建目录（dir_init_lock=true，锁定占位） | 根目录 | **已删除**（占位符不出现在列表，靠 search 才找得到） |
+| 2 | 探测建目录（unlock） | 根目录 | **已删除** |
+| 3 | 探测建子目录 + 移动 + 删除 | 根目录 / 自建目录内 | **已删除** |
+| 4 | CLI mkdir 建目录 | 根目录 | **已删除** |
+| 5 | CLI rename 改名 | 同上 | **已删除** |
+| 6 | CLI mv 移动子目录到根 | 根目录 | **已删除** |
+| 7 | CLI rm 批量删除 | 根目录 | **已删除** |
+
+用户自有的 5 项（`来自：分享`、两个指南文件、一个 mp4、`夸克精选壁纸`）
+与 `/来自：分享` 下的 66 项自存内容**全程未被触碰**。

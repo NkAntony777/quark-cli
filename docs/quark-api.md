@@ -384,6 +384,42 @@
 
 ---
 
+## 17. 盘内写操作四端点（2026-12-04 真实账号实测 + bundle 原文）
+
+> 证据：`docs/evidence/2026-12-04T01-05-00Z_write_endpoints.txt`。
+
+| 端点 | 方法 | body | 实测响应 |
+|---|---|---|---|
+| `/1/clouddrive/file` | POST | `{pdir_fid, file_name, dir_path, dir_init_lock}` | `{finish:true, fid}` |
+| `/1/clouddrive/file/rename` | POST | `{fid, file_name}` | `{}`（**空对象**） |
+| `/1/clouddrive/file/move` | POST | `{action_type, to_pdir_fid, filelist, exclude_fids}` | `{task_id, finish:true}`（**同步**） |
+| `/1/clouddrive/file/delete` | POST | `{action_type, filelist, exclude_fids}` | `{task_id, finish:false}`（**异步**，需轮询 task） |
+
+`action_type` 枚举（bundle 逐字照搬）：**1=SYNC / 2=ASYNC**。
+前端对**删除用 ASYNC(2)**、对**移动用 SYNC(1)** —— 本 CLI 照此设默认值。
+
+### 17.1 四个必须照做的实测结论
+
+1. **`dir_init_lock` 决定建出来的是什么**：
+   `true` → **上传链的锁定占位目录**（不出现在 `file/sort`，但 `file/search` 能搜到）；
+   `false` → 正常目录。**建真目录必须用 `false`**。
+2. **改名接口的响应是空对象** `{}` —— 成功与否要再查一次列表确认，不能看响应体。
+3. **删除是异步任务**：必须轮询 `/1/clouddrive/task` 到 `status=2`；任务结果带
+   `affected_file_num` / `affected_file_size`。
+4. **列表有索引延迟**：新建/移动后约 4~6 秒才在 `file/sort` 里可见。
+
+### 17.2 否定结论：夸克**没有复制端点**
+
+在两个 bundle（共约 7 MB 原文）里检索 `/1/clouddrive/file/copy` 与 `copy_file`：**0 命中**。
+⇒ bdp 的 `cp` 在夸克侧**没有对应接口**，不硬凑；现实替代路径是 `get` + `put`（下载再上传）。
+
+### 17.3 上传链（本轮未实测，不写进实现）
+
+`upload/pre` → OSS 直传 → `upload/auth` → `upload/finish`（+ `file/update/hash` 秒传登记）。
+比其它端点复杂（要算 md5/sha1、直传 OSS、拼 `auth_meta`），单列为下一批次。
+
+---
+
 ## 16. 分享管理三端点（2026-12-04 真实账号实测 + bundle 原文）
 
 > 证据：`docs/evidence/2026-12-04T00-40-00Z_share_endpoints.txt`（含逐字原文与字节偏移）。
