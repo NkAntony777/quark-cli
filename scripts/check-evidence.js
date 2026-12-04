@@ -200,16 +200,33 @@ function main(argv) {
   }
 
   let treeScanned = 0;
+  let treeSkipped = 0;
+  let treeSkippedLocal = 0;
   if (args.scanTree && forbidden.length) {
     for (const f of listFiles(args.scanTree)) {
       if (f.includes(path.sep + ".git" + path.sep)) continue;
       // 禁用串的"来源文件"本身当然含这些串 —— 跳过它，否则扫描自己会命中
       if (args.forbiddenFile && path.resolve(f) === path.resolve(args.forbiddenFile)) continue;
+      // 本地凭据目录与临时目录（gitignore 内）本来就装着这些值 ——
+      // 它们是**本地状态**，不是仓库产物；报告为"跳过"而不是失败。
+      const rel = path.relative(args.scanTree, f).replace(/\\/g, "/");
+      if (rel.startsWith(".secrets/") || rel.startsWith(".tmp/") || rel.startsWith(".quark-cli/")) {
+        treeSkippedLocal += 1;
+        continue;
+      }
       let st;
       try { st = fs.statSync(f); } catch { continue; }
       if (!st.isFile() || st.size > 64 * 1024 * 1024) continue;
       treeScanned += 1;
-      const content = fs.readFileSync(f, "utf8");
+      // 被占用的文件（运行中 Chrome 的 Cookies 库就是 EBUSY）读不到就跳过 ——
+      // 不能让扫描器自己崩掉（崩了等于没扫）。
+      let content;
+      try {
+        content = fs.readFileSync(f, "utf8");
+      } catch {
+        treeSkipped += 1;
+        continue;
+      }
       if (matchForbidden(content, forbidden) > 0) {
         failures.push("工作树命中禁用串: " + path.relative(REPO, f));
       }
@@ -236,7 +253,7 @@ function main(argv) {
   notes.push(
     "文本扫描 " + scanned + " 份" +
     (args.scanTree && forbidden.length
-      ? "；工作树禁用串扫描 " + treeScanned + " 个文件"
+      ? "；工作树禁用串扫描 " + treeScanned + " 个文件" + (treeSkipped ? "（" + treeSkipped + " 个被占用跳过）" : "") + (treeSkippedLocal ? "（" + treeSkippedLocal + " 个本地凭据/临时目录跳过）" : "")
       : args.scanTree ? "；工作树禁用串扫描（未提供 --forbidden-file，跳过）" : "") +
     (args.scanGit && forbidden.length
       ? "；git 全对象禁用串扫描 " + gitScanned + " 个 blob"
