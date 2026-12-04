@@ -41,7 +41,21 @@ node <repo>\bin\quark.js login --qr
 用夸克 APP 扫码即可；登录态由 CDP 读出（含 HttpOnly 的 `__pus`），掩码写入本地配置，窗口自动关闭。
 扫码这一步是**你本人**的动作，CLI 不代替、也不绕过任何人机校验。
 
-**方式 B · 手动复制 Cookie（推荐的可复现步骤）**
+**方式 B · 网页版登录态（`get` 直连下载需要它）**
+
+夸克的下载 CDN 只认**网页版登录会话**（扫码会话过不了下载回调，见「已知限制」）。拿到它的可复现做法：
+
+```powershell
+# 用一个**独立的** Chrome profile（落在 D 盘）打开 pan.quark.cn，扫码登录，然后：
+#   启动时加 --remote-debugging-port=9528 --user-data-dir=<该 profile>
+# 再用 CDP 的 Network.getAllCookies 读全部 cookie（Chrome 自己解密，HttpOnly 也拿得到），
+# 交给 quark login 写入（只写 cookie 名+值到 .secrets/config.json，掩码不回显）。
+```
+
+仓库里的 `.tmp/cdp-capture.js`（抓取并写 `web-cookie.txt`）与 `.tmp/cdp-cookie-names.js`（只打印 cookie 名）是可复用脚本；
+`.secrets/web-profile` 就是这样一份**已登录**的专用 Chrome（调试端口 9528，CLI 的浏览器腿会复用它）。
+
+**方式 C · 手动复制 Cookie（通用兜底）**
 
 1. 用 Chrome/Edge 打开 <https://pan.quark.cn/> 并登录；
 2. F12 → Network → 随便点一个请求 → Request Headers → 复制整条 `Cookie:`；
@@ -77,7 +91,7 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 | `transfer` | `quark transfer <url> [--pwd CODE] [--dry-run] [--yes]` | 分享转存；成功输出给出落地名字与**权威落地路径**（`savedName` / `savedPaths` / `landingDir` / `workdir`）。落地目录由夸克决定（实测是「来自：分享」），路径取自 `file/info` 的 `full_path` |
 | `search` | `quark search <keyword> [--regex] [--limit N]` | 按名字找网盘内路径。默认走夸克原生检索；`--regex` 改为遍历后正则过滤（带上限） |
 | `ls` | `quark ls [path]` | 列目录。**单文件路径也返回该文件自身**，结果可直接喂给 `get` |
-| `get` | `quark get <path> [-o dir] [--resume] [--force]` | 分块下载（Range）+ **size 校验** + **断点续传**；输出 `size` / `verified` / `md5` / `md5Match`。⚠️ **下载需要「网页版登录态」**：夸克 CDN 的签名直链只认真实浏览器导航与**网页版会话**，扫码(UOP)会话会被拒（见「已知限制」） |
+| `get` | `quark get <path> [-o dir] [--resume] [--force]` | 分块下载（Range）+ **size 校验** + **断点续传**；输出 `size` / `verified` / `md5` / `md5Match`。**前提是「网页版登录态」**（见「已知限制」）；直连被 CDN 拒绝时自动切浏览器腿 |
 | `doctor` | `quark doctor` | 体检：配置 / 登录态 / 接口可达性。`ok=false` 时退出码非 0 |
 | `verify` | `quark verify <本地文件> [--path <网盘路径>]` | 把本地已下载的文件与网盘权威元数据（size + md5）逐项比对，输出 `verified` / `md5Match` / `md5Obfuscated` / 文件头 |
 | `error` | `quark error <code>` | 离线查结构化错误码 |
@@ -192,15 +206,16 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 - 风控参数（`baxia` 的 `uab/umid/et`）未验证是否必须；正常登录态下目前不需要。
 - 未实现扫码自动化与验证码处理（刻意为之）。
 - 夸克接口**随时可能变**：接口形态结论都带证据（见下），但结构变更时 CLI 会以 `errno=14` 明确报错而不是静默出错。
-- **下载正式路径：浏览器下载 + `quark verify` 校验**（直连被夸克 CDN 以 412/403 挡下，**属夸克侧行为，不是本 CLI 的 bug**）。
-  两种直链形态与各自的原文（详见 `docs/evidence/2026-12-03T17-35-09Z_cdn_download_behavior.txt` 与
-  `docs/evidence/2026-12-03T18-30-00Z_real_transfer_third_party_share.txt`）：
-  - `dl-pc-*.drive.quark.cn`（Tengine 签名，`auth_key`/`token`/`ud`）：同一份 URL **浏览器文档导航 200**、**fetch 412**；
-  - `dl-pc-*.pds.quark.cn`（OSS 预签名 + 鉴权回调）：会话不被认时 **403 `RequestDeniedByCallback: require login`**。
-  - 四组对照证明**决定因素是会话类型而不是 URL 或客户端**：网页版登录会话 → 200/206（带 Range 也行），
+- **下载的前提是「网页版登录态」**。夸克 CDN 的签名直链带**鉴权回调**，回调要读请求里的会话：
+  - `dl-pc-*.pds.quark.cn`（OSS 预签名 + 回调）：**带会话 cookie → 206/200**；不带 → `403 RequestDeniedByCallback: require login`。
+  - `dl-pc-*.drive.quark.cn`（Tengine `auth_key` 型）：同一份 URL **浏览器文档导航 200**、fetch → `412 Precondition`。
+  - 四组对照证明**决定因素是会话类型而不是 URL 或客户端**：网页版登录会话 → 200/206，
     **扫码（UOP CAS）会话 → 403/412**（换专用 Chrome、复制 profile、换 UA、换出口 IP 都一样）。
-  - ⇒ **用网页版登录态**（浏览器登录 pan.quark.cn 后的 Cookie）执行 `quark login` 写入后，纯 HTTP 直连分块下载即可走通；
-    本 CLI 已内置浏览器辅助腿（`lib/browser-download.js`）与 `quark verify`（对已下载文件做 CLI 内校验）作为兜底。
+  - ⇒ **写入哪种会话，决定 `get` 能不能直连**：用**网页版登录态**（浏览器登录 pan.quark.cn 后的 Cookie）执行
+    `quark login`，纯 HTTP 直连分块下载即可走通（实测 61,798 B / 1.2 s / `verified=true`）。
+  - 直连仍被拒时，**浏览器腿**接管：优先**复用已带网页登录态的专用 Chrome**（`.secrets/web-profile`，
+    调试端口 9528，可用 `QUARK_CDP_PORT` 改；复用时**不关那个实例**），没有才自起一个。
+  - 实测记录：`docs/evidence/2026-12-04T00-05-00Z_direct_download_fix.txt`。
 - **不能转存自己创建的分享**：夸克硬规则（远端 `41017`，前端直接隐藏转存按钮）。
   真实转存需要**别的账号**创建的分享；自有分享会如实报 `errno=17`。
 

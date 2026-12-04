@@ -1,0 +1,115 @@
+# 夸克 CLI 直连下载修复（网页版会话 → 206/200）
+
+capture_time_utc: 2026-12-04T00:0x–00:2x（本地 2026-12-04 08:0x CST）
+cli_version: 0.1.0（工作树 feat/real-transfer，本地提交，未发布）
+
+## 本文件的脱敏口径（逐条可核对）
+
+- **写 cookie 的名字，不写值**：下面列出的是网页版会话 cookie 的**字段名**（19 个），
+  其值只存在于 `.secrets/config.json`（gitignore 目录，写盘时收紧 ACL），**不在本文件里**。
+- 分享 token 写 `<TOKEN>`；提取码写 `<REDACTED>`；下载直链只写**主机名**与 **query 键名**，不写签名值。
+- 本文件不含任何 cookie 值、提取码、分享 token 的值。
+
+## 1) 网页版会话的 cookie 字段名（19 个）
+
+```
+_UP_A4A_11_, _UP_D_, _UP_F7E_8D_, _c_WBKFRo, _nb_ioWEgULi, _UP_30C_6A_, _UP_TS_,
+_UP_E37_B7_, _UP_TG_, _UP_335_2B_, __pus, __kp, __kps, __ktd, __uid, __puus,
+xlly_s, isg, tfstk
+```
+
+关键区别：网页版会话**同时带 `__pus` 与 `__puus`**；扫码（UOP CAS）会话只有 `__pus`、没有 `__puus`，
+这正是上一轮「扫码会话过不了下载回调」的根因（见上一份证据的 4.2 四组对照）。
+
+## 2) 修复前的真实失败
+
+```
+$ quark get "/来自：分享/《…》894集完(1)/重命名对照表.csv" -o <D 盘临时目录> --json
+{ "ok": false, "error": "下载中断：fetch failed", "errno": 15,
+  "errorCode": { "name": "DOWNLOAD_INTERRUPTED", "retryable": true }, … }
+```
+
+exit_code: 15
+
+### 2.1 代码缺陷：下载请求**没带会话 cookie**
+
+`lib/download.js` 的分片请求此前只发 `Range` 头（`headers: { range: ... }`），**没有 cookie**。
+实测（同一台机器、同一份直链）：
+
+| 请求形态 | 结果 |
+|---|---|
+| `Range` + **无 cookie** | **403** `RequestDeniedByCallback` / `require login [auth not found]`（381 B XML） |
+| `Range` + 无 cookie + UA/Referer | **403**（同上） |
+| `Range` + **带会话 cookie** | **206**（content-range 正常，1024 B） |
+| 不带 Range + 带会话 cookie | **200**（61,798 B） |
+| 裸 fetch（无任何头） | 403 |
+
+⇒ 决定性修复 = **下载请求带上会话 cookie**（CDN 的鉴权回调要读请求里的会话）。
+
+### 2.2 为什么上一轮看到的是「fetch failed」而不是 403
+
+用等价请求（同样只带 `Range`、同样带 `AbortController` signal）复现，得到的是 **403** 而非传输错误。
+⇒ 那一次报 `fetch failed` 更可能是**偶发的传输层故障**（undici 把 DNS/TLS/RESET/代理问题统一报成 `fetch failed`，
+真因藏在 `error.cause` 里）。本轮已把 cause 链打进错误信息，下次再犯能直接看到可判定原文：
+「下载中断：fetch failed ← [code=ECONNRESET errno=-10054 syscall=read socket hang up]」这样的形态。
+
+### 2.3 顺带排除的环境因素（实测，不是推测）
+
+| 检查项 | 结果 |
+|---|---|
+| DNS 解析 `dl-pc-zb.pds.quark.cn` | 正常，10 个 IPv4（124.237.x / 106.8.x） |
+| TLS 握手 | 成功，TLSv1.3 / TLS_AES_256_GCM_SHA384 |
+| 直链形态 | OSS 预签名 + 鉴权回调：`Expires, OSSAccessKeyId, Signature, x-oss-traffic-limit, response-content-disposition, callback-var, abt, dfi, callback, ud` |
+| 代理变量 | 环境里有 `HTTP_PROXY`，但 Node 的 undici 默认不读它（`NODE_USE_ENV_PROXY` 未设）→ 走直连 |
+
+## 3) 修复后的真实结果
+
+### 3.1 直连腿（纯 HTTP，不经浏览器）
+
+```
+$ quark get "/来自：分享/《…》894集完(1)/重命名对照表.csv" -o <D 盘临时目录> --force --json
+{ "ok": true,
+  "path": "/来自：分享/《…》894集完(1)/重命名对照表.csv",
+  "fid": "1dbc9277968240edaac2d84312c1fcc4",
+  "name": "重命名对照表.csv",
+  "localPath": "<D 盘临时目录>/重命名对照表.csv",
+  "size": 61798, "bytes": 61798, "verified": true, "verifiedBy": "size",
+  "md5": "c7ae169af410fb568d515a8f2f8ded37", "md5Match": null, "md5Obfuscated": true,
+  "chunks": 1, "resumed": false, "transport": "http",
+  "meta": { "command": "get", "version": "0.1.0", "profile": "default", "elapsedMs": 1229 } }
+```
+
+exit_code: 0（耗时 1.2 s）。`md5Match=null` 是因为夸克的 md5 是**混淆值**，不是内容不符（`verifiedBy=size`）。
+
+### 3.2 浏览器腿（兜底）：复用**已带网页登录态**的专用 Chrome
+
+浏览器腿现在**优先复用已经在跑的 CDP 实例**（默认端口 9528，profile `.secrets/web-profile`）——
+那是带**网页版登录态**的 Chrome（扫码会话过不了下载回调，只有网页会话能下）。复用而不是新开：
+① 用的是有网页登录态的会话；② 不打扰用户、不动用户浏览器状态；③ **不关掉那个实例**（后续还要靠它续会话）。
+
+```
+直链 host=dl-pc-zb.pds.quark.cn
+浏览器腿: {"bytes":61798,"transport":"browser-cdp(reused)"} (1988ms)
+```
+
+## 4) 本轮代码改动
+
+- `lib/download.js`
+  - 分片请求**带上会话 cookie 与 UA**（`client.state.cookie` / `client.state.userAgent`）；
+  - 新增 `describeTransportError(e)`：把 undici 的 `error.cause` 链（code / errno / syscall / host / message）
+    打进错误信息 —— 传输层失败不再只有一句没信息量的 "fetch failed"。
+- `lib/browser-download.js`
+  - **优先复用已在跑的 CDP 实例**（`opts.port`，默认 9528）；没有才自起一个 Chrome（带 `web-profile`）；
+  - 只关自己新建的标签页（`Target.closeTarget`），**不关复用来的实例**。
+- `bin/quark.js`：`get` 把 `cdpPort`（默认 `QUARK_CDP_PORT` 或 9528）与 `profileDir`（`<HOME>/web-profile`）传给浏览器腿。
+- `test/download-cookie.test.js`（新增 2 条）：
+  - 断言下载请求带 cookie + UA + Range；
+  - 断言传输层失败的错误信息里能看到 `cause.code` / `cause.message`。
+
+## 5) 仍然成立的限制
+
+1. **下载的前提是「网页版登录会话」**。扫码（UOP）会话能过 API、过不了下载回调；
+   CLI 用哪种会话取决于 `quark login` 写入的是哪一种 —— 这点已写进 README。
+2. 夸克存在**两类下载直链**：Tengine `auth_key` 型（本轮未复现到 412 的那类）与 OSS 预签名+回调型；
+   两类的拒绝形态不同（412 Precondition / 403 RequestDeniedByCallback），CLI 分别归类。
+3. `md5` 仍是混淆值，任何依赖 md5 的功能都要按「自动反混淆」处理（见差距表）。

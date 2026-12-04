@@ -381,7 +381,10 @@ async function cmdGet(args, ctx) {
     resume: toBool(args.flags.resume),
     force: toBool(args.flags.force),
     chunkSize: Number(args.flags["chunk-size"]) || undefined,
-    profileDir: path.join(paths.homeDir(), "browser-profile"),
+    profileDir: path.join(paths.homeDir(), "web-profile"),
+    // 浏览器腿优先**复用**已在跑的网页登录态实例（默认 9528）；
+    // 没有就自己起一个（带 web-profile）。
+    cdpPort: Number(process.env.QUARK_CDP_PORT) || 9528,
   });
   emit(Object.assign({
     path: filesLib.joinPath(resolved.segments),

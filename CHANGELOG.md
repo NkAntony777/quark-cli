@@ -66,3 +66,20 @@
   新分享对根目录的 `夸克网盘使用指南.pdf`（666,920 B）创建，**1 天有效 + 需要 4 位提取码**，提取码未回显未落盘。
 - **新增证据**：`docs/evidence/2026-12-03T18-30-00Z_real_transfer_third_party_share.txt`（转存/落地/下载/CDN 四组对照/分享删建，
   分享 token 写 `<TOKEN>`、提取码写 `<REDACTED>`）。
+
+### 里程碑一收口二（2026-12-04 08:0x，网页版会话就位后的直连下载修复）
+
+- **修好 `quark get` 直连腿**：根因是**下载请求没带会话 cookie** —— 夸克 CDN 的直链带鉴权回调，回调要读请求里的会话。
+  实测：带 cookie + Range → **206**；带 cookie 不带 Range → **200**；不带 cookie → **403 `RequestDeniedByCallback: require login`**。
+  修复后实测：`quark get` exit 0、`transport=http`、61,798 B、`verified=true`、`verifiedBy=size`、耗时 1.2 s。
+- **传输层错误改为可判定**：新增 `describeTransportError(e)`，把 undici 的 `error.cause` 链
+  （code / errno / syscall / host / message）打进错误信息 —— 此前只报一句没有信息量的 "fetch failed"。
+  另附实测排除项：DNS 正常（10 个 IPv4）、TLS 握手成功（TLSv1.3）、undici 默认不走环境里的 `HTTP_PROXY`。
+- **浏览器腿改为复用已在跑的网页登录态实例**（`lib/browser-download.js`）：优先连 CDP 端口（默认 9528，
+  可用 `QUARK_CDP_PORT` 覆盖），连上就复用（profile `.secrets/web-profile`）；没有才自起一个 Chrome。
+  复用时**只关自己新建的标签页，不关那个实例**。实测：`transport=browser-cdp(reused)`、61,798 B、1.99 s。
+- **文档口径同步**：README/CHANGELOG 把下载写成「**直连可用，前提是网页版登录态**」，并说明扫码(UOP)会话会被拒；
+  补「如何拿到网页版登录态」的可复现步骤与可复用脚本（`.tmp/cdp-capture.js` / `.tmp/cdp-cookie-names.js`）。
+- **新增证据**：`docs/evidence/2026-12-04T00-05-00Z_direct_download_fix.txt`
+  （cookie **名字** 19 个、不写值；直链形态与拒绝原文；修复前后对照；环境因素排除表）。
+- **新增测试** 2 条（`test/download-cookie.test.js`）：下载请求带 cookie+UA+Range；传输层失败能看到 cause。
