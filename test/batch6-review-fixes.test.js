@@ -191,6 +191,8 @@ test("M10 跟踪文件里没有真实 Windows 用户名", () => {
     .split(/\r?\n/)
     .filter(Boolean);
   const bad = [];
+  // ⚠️ 用**拼接字面量**：否则本测试文件自己就含那个串 ⇒ 自检会命中自己。
+  const NEEDLE = ["164", "39"].join("");
   for (const f of files) {
     const abs = path.join(REPO, f);
     if (!fs.existsSync(abs)) continue;
@@ -198,7 +200,7 @@ test("M10 跟踪文件里没有真实 Windows 用户名", () => {
     if (/\.(zip|png|jpg|gif|ico|woff2?|ttf|db|sqlite|pdf|mp4|mp3|exe)$/i.test(f)) continue;
     let content;
     try { content = fs.readFileSync(abs, "utf8"); } catch { continue; }
-    if (content.indexOf("<user>") >= 0) bad.push(f);
+    if (content.indexOf(NEEDLE) >= 0) bad.push(f);
   }
   assert.deepStrictEqual(bad, [], "这些文件仍含真实用户名: " + bad.join(", "));
 });
