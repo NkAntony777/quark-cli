@@ -26,6 +26,8 @@ const shareLib = require("../lib/share");
 const shareManage = require("../lib/share-manage");
 const writeOps = require("../lib/write-ops");
 const statsLib = require("../lib/stats");
+const uploadLib = require("../lib/upload");
+const recycleLib = require("../lib/recycle");
 const commandsLib = require("../lib/commands");
 const filesLib = require("../lib/files");
 const downloadLib = require("../lib/download");
@@ -821,6 +823,44 @@ async function cmdShare(args, ctx) {
     return 0;
   }
 
+  if (action === "password") {
+    // 重设提取码：POST /1/clouddrive/share/password body { share_id }
+    // ⚠️ 实测：服务端会**重新生成**一个 4 位码（不是"设成我指定的码"）。
+    const sid = args.positional[1];
+    if (!sid) {
+      const e = new Error("缺少 shareId。用法: quark share password <shareId> [--yes]");
+      e.errno = 2;
+      throw e;
+    }
+    if (!toBool(args.flags.yes)) {
+      // 缺 --yes：只预览，不改。
+      emit({
+        dryRun: true,
+        shareId: String(sid),
+        requiresConfirmation: true,
+      }, Object.assign({}, ctx, {
+        text: (r) => console.log("[dry-run] 将重设分享 " + r.shareId + " 的提取码（加 --yes 才真改）"),
+      }));
+      return 0;
+    }
+    const data = await client.sharePassword({ shareId: sid });
+    // 提取码**不回显**（脱敏闸兜底），只报"已重设"与链接。
+    emit({
+      shareId: String(sid),
+      link: String(data.share_url || ""),
+      urlType: Number(data.url_type) === 2 ? "private" : "public",
+      passcodeChanged: true,
+      expiredAt: data.expired_at ? new Date(Number(data.expired_at)).toISOString() : null,
+    }, Object.assign({}, ctx, {
+      text: (r) => {
+        console.log("已重设分享的提取码: " + r.shareId);
+        if (r.link) console.log("  链接: " + r.link);
+        console.log("  （新提取码不回显 —— 用 quark share list 可看是否已带码）");
+      },
+    }));
+    return 0;
+  }
+
   if (action === "cancel") {
     const ids = args.positional.slice(1);
     if (!ids.length) {
@@ -878,7 +918,7 @@ async function cmdShare(args, ctx) {
     return 0;
   }
 
-  const e = new Error("未知 share 动作：" + action + "（可用：set / cancel / list）");
+  const e = new Error("未知 share 动作：" + action + "（可用：set / cancel / list / password）");
   e.errno = 2;
   throw e;
 }
@@ -931,7 +971,7 @@ async function cmdRm(args, ctx) {
   if (result.dryRun) {
     emit(result, Object.assign({}, ctx, {
       text: (r) => {
-        console.log("[dry-run] 将删除以下路径（未实际删除）：");
+        console.log("[dry-run] 将删除以下路径（未实际删除；加 --yes 才真删）：");
         for (const p of r.paths) console.log("  " + p);
       },
     }));
@@ -1008,6 +1048,101 @@ async function cmdRename(args, ctx) {
 }
 
 
+// ── put / recycle / offline / cp ───────────────────────────────────────
+async function cmdPut(args, ctx) {
+  const local = args.positional[0];
+  if (!local) {
+    const e = new Error("缺少本地文件路径。用法: quark put <本地文件> [远端目录] [--yes]");
+    e.errno = 2;
+    throw e;
+  }
+  const remoteDir = args.positional[1] || "/";
+  const { client, cred } = makeClient(args.flags);
+  assertLoggedIn(cred);
+  const result = await uploadLib.uploadFile({
+    client,
+    localPath: local,
+    remoteDir,
+    dryRun: toBool(args.flags["dry-run"]),
+    confirm: toBool(args.flags.yes),
+    resume: toBool(args.flags.resume),
+    stateDir: paths.homeDir(),
+    onProgress: toBool(args.flags.progress)
+      ? (p) => {
+          try {
+            process.stderr.write("[put] " + (p.bytes || 0) + "/" + (p.total || "?") + " B\n");
+          } catch { /* 忽略 */ }
+        }
+      : undefined,
+  });
+  emit(Object.assign({ remotePath: result.remoteDir + "/" + result.remoteName }, result),
+    Object.assign({}, ctx, {
+      text: (r) => {
+        if (r.dryRun) {
+          console.log("[dry-run] 将上传 " + r.local + " → " + r.remoteDir + "/" + r.remoteName);
+          console.log("  size=" + r.size + "（未实际上传）");
+          return;
+        }
+        console.log("已上传到网盘: " + r.remoteDir + "/" + r.remoteName);
+        console.log("  fid=" + r.fid + "  size=" + r.size + "  md5=" + r.md5);
+        if (r.resumed) console.log("  （断点续传：命中已完成记录，未重传）");
+      },
+    }));
+  return 0;
+}
+
+async function cmdRecycle(args, ctx) {
+  const action = args.positional[0] || "list";
+  if (action !== "list") {
+    // 清空/还原：夸克侧没有公开端点 —— 显式登记不支持，不做假实现。
+    recycleLib.assertNotSupported(action === "clear" ? "清空" : action === "restore" ? "还原" : action);
+  }
+  const { client, cred } = makeClient(args.flags);
+  assertLoggedIn(cred);
+  const result = await recycleLib.listRecycle(client, {
+    page: Number(args.flags.page) || 1,
+    size: Number(args.flags.limit) || 50,
+  });
+  emit(result, Object.assign({}, ctx, {
+    text: (r) => {
+      if (!r.items.length) {
+        console.log("回收站是空的。");
+        return;
+      }
+      for (const it of r.items) {
+        console.log("[" + it.index + "] " + (it.type === "dir" ? "[D] " : "    ") + it.name +
+          (it.size !== null ? "\t" + it.size : "") + "  purgeAt=" + (it.purgeAt || "-"));
+      }
+      console.log("共 " + r.count + " 项（本页，总共 " + r.total + "；深回收待清 " + r.deepRecycleCount + "）。");
+    },
+  }));
+  return 0;
+}
+
+async function cmdOffline(args, ctx) {
+  const action = args.positional[0] || "add";
+  const e = new Error(
+    "离线下载在本 CLI 不支持（errno=16）：夸克的 offline/download/parse 与 submit 端点要求" +
+      "**浏览器端加密体**（请求头 X-U-Content-Encoding: wg + window.encryption），" +
+      "该加密在夸克 Web bundle 里只有调用点、没有可独立调用的定义，CLI 侧无法复现。" +
+      "替代路径：先用 quark get 下载，再 quark put 上传。"
+  );
+  e.errno = 16;
+  e.reason = "unsupported-offline";
+  e.extra = { action };
+  throw e;
+}
+
+async function cmdCp(args, ctx) {
+  const e = new Error(
+    "复制在本 CLI 不支持（errno=16）：夸克 Web 端**没有复制接口** —— bundle 里检索" +
+      "/1/clouddrive/file/copy 与 copy_file 均 0 命中。" +
+      "替代路径：quark get 下载 + quark put 上传。"
+  );
+  e.errno = 16;
+  e.reason = "unsupported-copy";
+  throw e;
+}
 // ── quota / du：容量统计 ───────────────────────────────────────────────
 async function cmdQuota(args, ctx) {
   const { client, cred } = makeClient(args.flags);
@@ -1292,6 +1427,10 @@ async function main(argv) {
     case "mv": return cmdMv(args, ctx);
     case "rename": return cmdRename(args, ctx);
     case "quota": return cmdQuota(args, ctx);
+    case "put": return cmdPut(args, ctx);
+    case "recycle": return cmdRecycle(args, ctx);
+    case "offline": return cmdOffline(args, ctx);
+    case "cp": return cmdCp(args, ctx);
     case "du": return cmdDu(args, ctx);
     case "whoami": return cmdWhoami(args, ctx);
     case "config": return cmdConfig(args, ctx);

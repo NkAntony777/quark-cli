@@ -119,16 +119,16 @@ test("rm：POST /file/delete（action_type=2）+ 轮询 task 到终态", async (
   }
 });
 
-test("rm 缺 --yes：errno=2 + requiresConfirmation，且不发请求", async () => {
+test("rm 缺 --yes：默认 dry-run（只打印计划），且不发请求", async () => {
   const server = await startFakeServer(() => ({ status: 404, body: { status: 404, code: 404, message: "nope" } }));
   try {
     const r = await runCli(["rm", "/a.txt", "--json"], {
       QUARK_API_BASE: server.url, QUARK_COOKIE: "dummy=1",
     });
-    assert.strictEqual(r.status, 2);
+    // 语义（第 1+2 批调整）：删除不可逆 ⇒ **默认只给计划**，显式 --yes 才真删。
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     const j = JSON.parse(r.stdout);
-    assert.strictEqual(j.errno, 2);
-    assert.strictEqual(j.requiresConfirmation, true);
+    assert.strictEqual(j.dryRun, true);
     assert.deepStrictEqual(j.paths, ["/a.txt"]);
     assert.strictEqual(server.requests.length, 0, "确认闸必须在任何网络请求之前");
   } finally {

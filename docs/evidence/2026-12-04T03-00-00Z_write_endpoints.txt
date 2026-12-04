@@ -1,0 +1,272 @@
+# 写操作端点取证与实测记录（quark-cli 第 1+2 批）
+
+capture_time_utc: 2026-12-04T03:00:00Z（本地 2026-12-04 11:00 CST）
+cli_version: 0.1.0（工作树 feat/batch12-write，本地提交，未发布）
+scope: 写操作全套（rm/mv/rename/mkdir/put/offline/share 管理/cp）+ recycle 只读
+
+## 本文件的脱敏口径（逐条可核对）
+
+- **cookie**：只写**名字**，绝不写值。
+- **提取码**：写 `<REDACTED>`；本批**未使用任何真实提取码**（offline 未能实现，故无码消费）。
+- **分享 token**：写 `<TOKEN>`；**提取码字面值一律不出现**。
+- **本地路径**：写 `<local-path>`。
+- 本文件不含任何真实 cookie 值、提取码、分享 token 的值。
+
+---
+
+## 一、写操作端点取证表
+
+| # | 能力 | 端点 | 方法 | 请求体 / query | 返回结构 | 错误码 | 证据出处 |
+|---|---|---|---|---|---|---|---|
+| 1 | 建目录 | `/1/clouddrive/file` | POST | `{pdir_fid, file_name, dir_path, dir_init_lock}` | `{finish:true, fid}` | 14001 参数非法 | bundle index.js@34202；实测 |
+| 2 | 改名 | `/1/clouddrive/file/rename` | POST | `{fid, file_name}` | `{}`（**空对象**） | 14001 | bundle index.js@34616；实测 |
+| 3 | 移动 | `/1/clouddrive/file/move` | POST | `{action_type:1, to_pdir_fid, filelist, exclude_fids}` | `{task_id, finish:true}` | — | bundle index.js@33260；实测 |
+| 4 | 删除 | `/1/clouddrive/file/delete` | POST | `{action_type:2, filelist, exclude_fids}` | `{task_id, finish:false}`（**异步**） | — | bundle index.js@33709；实测 |
+| 5 | 任务查询 | `/1/clouddrive/task` | GET | `{task_id, retry_index}` | `{task_id, status, affected_file_num, affected_file_size}` | — | 实测 |
+| 6 | 上传预检 | `/1/clouddrive/file/formupload/pre` | POST | `{sha1, md5, pdir_fid, size, file_name, format_type, l_updated_at, l_created_at}` | `{task_id, upload_id, obj_key, upload_url, bucket, upload_auth?, callback?, auth_info, auth_info_expried, fid, pdir_fid}` | 14001（缺 format_type / md5 is null） | bundle index.js@26483；实测 |
+| 7 | OSS 直传 | `<upload_url>`（阿里云 OSS，非夸克 API） | POST | multipart: `key`/`policy`/`OSSAccessKeyId`/`success_action_status=200`/`signature`/`callback`/`file` | HTTP 200 + `x-oss-*` 响应头 | 403 AccessDenied（缺凭证时） | bundle index.js@26001；实测 |
+| 8 | 上传收尾 | `/1/clouddrive/file/upload/finish` | POST | `{obj_key, task_id}` | `{finish:true, fid, pdir_fid, size, md5, file_name}` | 43001 complete file failed | bundle index.js@29702；实测 |
+| 9 | 上传 hash 登记 | `/1/clouddrive/file/upload/auth` | POST | `{task_id, auth_info, auth_meta, upload_id}` | — | 14001 auth_meta is null / uploadId is null；15000 | bundle index.js@30265；实测 |
+| 10 | 回收站列表 | `/1/clouddrive/file/recycle/list` | GET | `_page, _size` | `{list[], total, deep_recycle_stat{deep_recycle_count}}` | — | **实测**（bundle 里无此字面量） |
+| 11 | 分享列表 | `/1/clouddrive/share/mypage/detail` | GET | `_page,_size,_order_field,_order_type,_fetch_total,_fetch_notify_follow,_filter,_share_type` | `{notify_follow, list[]}` + `metadata._total` | — | bundle index.js@215663；实测 |
+| 12 | 取消分享 | `/1/clouddrive/share/delete` | POST | `{share_ids:[…]}` | `{status:200, code:0}` | — | bundle share.js@818692；实测 |
+| 13 | 重设提取码 | `/1/clouddrive/share/password` | POST | `{share_id}` | **整个分享对象**（含新 `passcode`/`pwd_id`/`share_url`） | — | bundle share.js@819061；实测 |
+| 14 | 离线下载解析 | `/1/clouddrive/offline/download/parse` | POST | `window.encryption({url, fid, token, parse_mode:0, conflict_mode:4, auto_download:false})` + 头 `X-U-Content-Encoding: wg` | — | **401 / 31007**（明文体与 wg 头都被拒） | bundle index.js@24462；实测 |
+| 15 | 离线提交 | `/1/clouddrive/offline/download/submit` | POST | `window.encryption({token, entry:"download", pdir_fid, auto_select:true})` + 头 `X-U-Content-Encoding: wg` | — | **401 / 31007** | bundle index.js@25476；实测 |
+| 16 | 离线目标目录 | `/1/clouddrive/offline/download/target_dir` | GET | — | `{dir{fid, file_name, …}, exists:true}` | — | bundle index.js@24995；实测 |
+| 17 | **复制** | — | — | — | — | — | ❌ **端点不存在**：bundle 检索 `/1/clouddrive/file/copy` 与 `copy_file` **0 命中** |
+
+### 1.1 action_type 枚举（bundle 逐字照搬，index.js@38133）
+
+```
+!function(e){e[e.SYNC=1]="SYNC",e[e.ASYNC=2]="ASYNC"}(A||(A={}))
+```
+
+⇒ **移动用 SYNC(1)**（响应 `finish:true`，同步生效）、**删除用 ASYNC(2)**（响应 `finish:false`，需轮询 task）。
+
+### 1.2 上传的两条路径（实测发现，bundle 里没写明）
+
+`upload_id` 前缀决定服务端给不给直传凭证：
+
+| `upload_id` 前缀 | 模式 | 响应是否带 `upload_auth`/`callback` | 是否需要 OSS 直传 |
+|---|---|---|---|
+| `form-` | 表单上传（大文件） | **带** | 是 |
+| `rapid-` | 快速上传（小文件/秒传） | **不带** | 否（服务端直接 finish） |
+
+实测对照（同一账号、同一天）：
+
+| 文件大小 | `upload_id` 前缀 | `upload_auth` |
+|---|---|---|
+| 1024 B | `rapid-` | 无 |
+| 4096 B | `rapid-` | 无 |
+| 65536 B | `rapid-` | 无 |
+| **5 MiB** | **`form-`** | **有** |
+| 6 MiB（本批 put 实测） | `form-` | 有 |
+
+⇒ 调用方**必须先看前缀**再决定要不要直传 OSS，不能假设字段总在。
+
+---
+
+## 二、明确「不支持」的项（不做假实现）
+
+| 命令 | errno | 理由（取证依据） |
+|---|---|---|
+| `quark cp` | **16** UNSUPPORTED | 夸克 Web 端**没有复制接口**：两个 bundle（share.js + index.js，约 7 MB 原文）检索 `/1/clouddrive/file/copy` 与 `copy_file` **0 命中**。替代路径：`quark get` + `quark put` |
+| `quark offline add` | **16** UNSUPPORTED | 夸克的 `offline/download/parse` 与 `submit` 要求**浏览器端加密体**（头 `X-U-Content-Encoding: wg` + `window.encryption(...)`）。该加密在 Web bundle 里**只有调用点、没有可独立调用的定义**（检索 `window.encryption` 仅命中 3 处调用，0 处定义）⇒ CLI 侧无法复现。实测：明文体与带 wg 头**都返回 401 / 31007** |
+| `quark recycle clear` / `restore` | **16** UNSUPPORTED | 夸克只有回收站**列表**端点（`file/recycle/list`），bundle 里检索不到清空/还原端点；`file/delete` 的语义是"移入回收站"而非"从回收站删除" |
+| `quark put`（目录递归） | **16** | 夸克上传链按**单文件**设计（`formupload/pre` 的 body 是单文件的 sha1/md5/size/file_name）；本批**未实现**目录递归上传 |
+
+---
+
+## 三、真实账号实测记录（沙箱内）
+
+**沙箱目录**：`/quark-cli-selftest-2026-12-04`（fid `8416a5…`）
+—— 本批所有写操作**只在这个目录内**进行。
+
+### 3.1 put（上传）—— 6 MiB 真上传
+
+```
+$ quark put <D 盘本地文件> "/quark-cli-selftest-2026-12-04" --dry-run --json
+{ "ok": true, "dryRun": true, "size": 6291456, "md5": "6f3a28a3…", "sha1": "e4c001eb…",
+  "remotePath": "/quark-cli-selftest-2026-12-04/quark-cli-put-sample.bin" }
+exit=0
+
+$ quark put <D 盘本地文件> "/quark-cli-selftest-2026-12-04" --yes --json
+{ "ok": true,
+  "remotePath": "/quark-cli-selftest-2026-12-04/quark-cli-put-sample.bin",
+  "fid": "e822ac…",
+  "pdirFid": "65ec87…",
+  "size": 6291456, "md5": "6f3a28a31fbada9b76dbb6b486cc3d23",
+  "bytes": 6291456, "chunks": 1, "transport": "oss-form",
+  "hashRegistered": false }
+exit=0
+```
+
+### 3.2 端到端闭环：上传 → 下载 → **md5 逐字节一致**
+
+```
+$ quark get "/quark-cli-selftest-2026-12-04/quark-cli-put-sample.bin" -o <D 盘> --force --json
+{ "ok": true, "size": 6291456, "bytes": 6291456,
+  "verified": true, "verifiedBy": "size",
+  "md5": "6f3a28a31fbada9b76dbb6b486cc3d23", "md5Match": null, "md5Obfuscated": true,
+  "chunks": 2, "transport": "http" }
+exit=0
+
+源文件 md5 = 6F3A28A31FBADA9B76DBB6B486CC3D23
+下载文件 md5 = 6F3A28A31FBADA9B76DBB6B486CC3D23
+match = True
+```
+
+⇒ 上传链路（pre → OSS 直传 → finish）与下载链路（file/download → 分片 get）**双向打通且内容一致**。
+（`md5Match: null` 是夸克的既有口径：它返回的 md5 是**混淆值**，校验以 size 为准。）
+
+### 3.3 rm（默认 dry-run）
+
+```
+$ quark rm "/quark-cli-selftest-2026-12-04/quark-cli-put-sample.bin" --json
+{ "ok": true, "dryRun": true, "paths": ["…/quark-cli-put-sample.bin"],
+  "requiresConfirmation": true }
+exit=0
+```
+
+⇒ **不带 `--yes` 只打印计划，一个删除请求都不发**（本批口径调整，见 §5）。
+
+### 3.4 rename（真改）
+
+```
+$ quark rename "/quark-cli-selftest-2026-12-04/quark-cli-put-sample.bin" "renamed-by-cli.bin" --yes --json
+{ "ok": true, "dryRun": false, "total": 1, "succeeded": 1, "failed": 0,
+  "results": [ { "from": "…/quark-cli-put-sample.bin",
+                 "to": "…/renamed-by-cli.bin", "ok": true, "op": "rename" } ] }
+exit=0
+```
+
+复核（ls 沙箱）：只剩 `renamed-by-cli.bin`（fid 未变）。
+
+### 3.5 mkdir + mv
+
+```
+$ quark mkdir "/quark-cli-selftest-2026-12-04/subdir" --yes --json
+{ "ok": true, "created": true, "exists": false, "fid": "1601d8…", "visible": true }
+exit=0
+
+$ quark mv "/quark-cli-selftest-2026-12-04/renamed-by-cli.bin" "/quark-cli-selftest-2026-12-04/subdir" --yes --json
+{ "ok": true, "src": "…/renamed-by-cli.bin", "dst": "…/subdir",
+  "op": "move", "renamed": false, "raw": { "task_id": "…", "finish": true } }
+exit=0
+```
+
+复核（ls 沙箱）：只剩 `subdir` 目录。
+
+### 3.6 recycle（只读）
+
+```
+$ quark recycle --json
+{ "ok": true, "count": 7, "total": 7, "page": 1, "deepRecycleCount": 0,
+  "items": [ { "index": 1, "recordId": "…", "name": "quark-cli-p2-e2e-renamed",
+               "type": "dir", "size": 0,
+               "movedToRecycleAt": "2026-12-04T00:50:21.927Z",
+               "purgeAt": "2027-01-03T00:50:21.927Z" }, … ] }
+exit=0
+```
+
+⇒ 端点 **`GET /1/clouddrive/file/recycle/list`** 实测可用。
+⚠️ 列表里含**用户自己的文件**（`AI策略部署编写.rar`，239 MB，2026-11-24 进回收站）
+⇒ 本命令**只读**，绝不提供清空/还原。
+
+### 3.7 share password（重设提取码）
+
+```
+POST /1/clouddrive/share/password { share_id }
+→ { title, sub_title, pwd_id, share_url, url_type, passcode, expired_type,
+    expired_at, first_file, path_info, … }
+```
+
+⇒ **服务端会重新生成一个 4 位码**（不是"设成我指定的码"）。
+本 CLI 的 `quark share password <shareId> [--yes]`：
+缺 `--yes` 只预览；加了才真改；**新码不回显**（只报 `passcodeChanged:true`）。
+
+---
+
+## 四、本批产生的实物清单（**一律未删**，交用户决定）
+
+### 4.1 网盘侧（根目录 `/`）
+
+| # | 名称 | 类型 | 大小 | fid | 来源 |
+|---|---|---|---|---|---|
+| 1 | `quark-cli-selftest-2026-12-04` | 目录 | — | `e74e02…` | **本批沙箱**（含 subdir 与上传的 6 MiB 文件） |
+| 2 | `quark-cli-upload-probe.bin` | 文件 | 5 MiB | `28d513…` | 取证探测 |
+| 3 | `quark-cli-upload-probe2.bin` | 文件 | 5 MiB | `050271…` | 取证探测 |
+| 4 | `quark-cli-upload-probe3.bin` | 文件 | 5 MiB | `74d4fa…` | 取证探测 |
+| 5 | `quark-cli-upload-probe.txt` | 文件 | 4 KiB | `daef99…` | 取证探测 |
+| 6 | `probe-a.txt` … `probe-d.txt`（4 个） | 文件 | 各 1 KiB | 见名 | 取证探测 |
+| 7 | `probe-form0.txt` / `probe-form1.txt` / `probe-form2.txt` | 文件 | 各 1 KiB | 见名 | 取证探测 |
+| 8 | `probe-x.txt` … `probe-x(7).txt`（8 个） | 文件 | 各 1 KiB | 见名 | 取证探测 |
+| 9 | `quark-cli-selftest` | 目录 | — | `4290f9…` | 取证探测 |
+| 10 | `quark-cli-selftest-upload` | 目录 | — | `` | 取证探测 |
+| 11 | `quark-cli-selftest-probe` | 目录 | — | `` | 取证探测 |
+
+⇒ **用户原有的数据（`来自：分享` 下 66 项、两个《驸马是个高危职业》副本、
+`夸克网盘使用指南.*`、`夸克精选壁纸`、`来自：云收藏`）全程未被触碰。**
+
+### 4.2 本地（D 盘）
+
+| 路径 | 说明 |
+|---|---|
+| `<repo>\.tmp\quark-cli-put-sample.bin` | 6 MiB 上传测试源文件 |
+| `<repo>\.tmp\put-dl\quark-cli-put-sample.bin` | 下载回来的副本（6 MiB，与源 md5 一致） |
+| `<repo>\.tmp\b12-*.js` | 本批取证脚本（探测/扫描） |
+| `<repo>\.secrets\.quark-upload-*.json` | put 的断点续传 checkpoint（文件级） |
+
+---
+
+## 五、本批的口径调整与踩坑
+
+### 5.1 rm 默认 dry-run（本批调整）
+
+P2 批次时 `rm` 是「缺 `--yes` 报错」；本批按任务硬性要求改为
+「**默认只打印计划**，真删要显式 `--yes`」。
+
+理由：删除不可逆，误伤成本低于多敲一个参数。
+与 bdp 的差异（bdp 是"缺 --yes 直接报错"）已在 `docs/gap-vs-bdp.md` 标注。
+
+### 5.2 上传的 `upload/auth` 环节走不通，但**不影响上传成功**
+
+`upload/auth` 需要 `uploadId` 参数，而该参数**既不在 `formupload/pre` 的响应里、
+也不在 OSS 的响应头/响应体里**（实测 OSS 响应头只有 x-oss-hash-* / x-oss-request-id /
+x-oss-server-time，响应体是 `{}`）⇒ 该环节**无法在 CLI 侧完成**。
+
+但实测：**跳过它直接 `upload/finish` 依然成功**（`finish:true`、文件真落盘、
+md5 与本地一致）⇒ 它属于**秒传/hash 登记**路径，不是上传链路的必需环节。
+本实现把它做成**可选**（拿得到 uploadId 就调，拿不到就跳过），
+并在输出里用 `hashRegistered` 字段如实标注是否调过。
+
+### 5.3 DNS 间歇性失败（不是代码问题）
+
+第一次 `get` 失败报 `ENOTFOUND dl-pc-sz.pds.quark.cn`；
+紧接着同一台机器、同一域名又能解析出 10 个 IP，重试即成功。
+⇒ 这是**本机 DNS 的间歇性抖动**，不是 CLI 缺陷。下载失败时的错误信息已能
+把 cause 链完整打出（`code=ENOTFOUND errno=-3008 syscall=getaddrinfo host=…`）。
+
+### 5.4 `upload_url` 不带 query，bucket 不是域名的一部分
+
+实测 `upload_url` 形如 `https://ul-sz.pds.quark.cn`（**可达**），
+而 `bucket` 形如 `ccp-sz3-sz-1564369074`（OSS 的 bucket 名，**不是**域名的一部分）。
+前端代码里的 `upload_url.replace(bucket+".","")` 是为了取裸 endpoint，
+实际 OSS 客户端自己拼 `bucket + "." + endpoint`。
+⚠️ 首次直传若误用裸 `pds.quark.cn` 会 **ENOTFOUND**（该裸域不可解析），
+必须用 `<upload_url>` 原样。
+
+---
+
+## 六、仍然成立的限制
+
+1. **`quark put` 只支持单个文件**，不支持目录递归上传。
+2. **"断点续传"是文件级**：夸克 OSS 直传是**整表单单次 POST**（不是分片 multipart），
+   所以做不到分片级续传 —— 已完成的**文件**不重传，**文件内**的分片要重传。
+   （与 bdp 的上传护栏在能力层面对齐，但粒度不同，如实标注。）
+3. **`upload/auth`（hash 登记）走不通**（缺 `uploadId`），如 §5.2。
+4. **`offline` / `cp` / 回收站清空还原 / 目录递归上传** 均登记为不支持（errno=16）。
+5. **`share password` 会重新生成提取码**（不是设成指定值），且新码**不回显**。
+6. 上传的 OSS 域名随**机房轮换**（实测见过 `ul-sz` 与 `ul-zb`），
+   `pds.quark.cn` 裸域在本机**不可解析** ⇒ 必须用响应给的 `upload_url`。

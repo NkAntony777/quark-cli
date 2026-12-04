@@ -4,6 +4,37 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 第 1+2 批 · 只读取证 + 写操作全套（2026-12-04 11:00 CST，未发布）
+
+### 新增
+
+- `put`：上传单个本地文件（`--yes` 闸门 / `--dry-run` / `--resume`）。
+  走夸克表单上传：`formupload/pre` → OSS 直传 → `upload/finish`。
+  实测 6 MiB 真上传后下载回来 **md5 逐字节一致**。
+- `recycle`：回收站列表（**只读**，端点 `GET /1/clouddrive/file/recycle/list`）。
+  夸克只有列表端点 ⇒ **不提供**清空/还原（登记为 errno=16）。
+- `share password <shareId>`：重设分享提取码（缺 --yes 只预览；**新码不回显**）。
+- 写操作端点封装补齐：`formupload/pre` / `upload/finish` / `file/recycle/list` / `share/password`。
+
+### 明确不支持（errno=16，不做假实现）
+
+- `cp`：夸克 Web 端**没有复制接口**（bundle 检索 `/1/clouddrive/file/copy` 与 `copy_file` 均 0 命中）。
+- `offline add`：夸克离线端点要求**浏览器端加密体**（`X-U-Content-Encoding: wg` + `window.encryption`），
+  该加密在 bundle 里只有调用点、没有可独立调用的定义 ⇒ CLI 无法复现（实测明文体与 wg 头都 401/31007）。
+- `recycle clear/restore`：夸克没有公开的清空/还原端点。
+- `put` 的**目录递归上传**（上传链按单文件设计）。
+
+### 变更
+
+- `rm` **默认改为 dry-run**：删除不可逆，不带 `--yes` 只打印计划（此前是缺 --yes 直接报错）。
+  与 bdp 的差异已在 `docs/gap-vs-bdp.md` 标注。
+
+### 测试与证据
+
+- 测试：**160 tests / 160 pass / 0 fail**（上一批 149 → 本批新增 11 条）。
+- 证据：`docs/evidence/2026-12-04T03-00-00Z_write_endpoints.txt`（含 17 个端点的取证表）。
+- 沙箱：所有写操作只在 `/quark-cli-selftest-2026-12-04` 内进行；用户原有数据全程未触碰。
+
 ## 第 0 批 · 契约硬化与只读能力补齐（2026-12-04 10:20 CST，未发布）
 
 ### 契约硬化（A 组）

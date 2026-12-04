@@ -99,7 +99,11 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 | `profile` | `quark profile [list|use <name>|unset]` | 列出 / 切换 / 取消 profile（Cookie 掩码）。`use` 只切到**已存在**的 profile，不存在则报错（不静默新建空 profile） |
 | `share` | `quark share set <path> [--pwd CODE] [--expire-days N] [--yes] | quark share cancel <shareId>... | quark share list` | 分享管理：建 / 取消 / 列我的分享。**顶层命令 + 三动作，缺省动作 = `list`**（与 bdp 同口径）。建分享走 `--yes` 闸门；提取码由使用者自备（`--pwd` / `QUARK_PWD`），本 CLI 不生成也不回显 |
 | `mkdir` | `quark mkdir <网盘内路径> [--yes]` | 新建目录（**幂等**：已存在返回 `exists:true`、退出码 0）。**不自动补建多级父目录** —— 父目录必须已存在 |
-| `rm` | `quark rm <路径> [...] [--dry-run] [--yes]` | 删除（批量，逐条独立）。删除**不可逆**，必须 `--yes`；部分失败 → `ok:false` + `reason:partial-failure` + 退出码 9；拒绝删网盘根目录 |
+| `rm` | `quark rm <路径> [...] [--yes]` | 删除（批量，逐条独立）。**默认只打印计划**，加 `--yes` 才真删；部分失败 → `ok:false` + `reason:partial-failure` + 退出码 9；拒绝删网盘根目录 |
+| `put` | `quark put <本地文件> [远端目录] [--yes] [--resume] [--dry-run]` | 上传**单个**本地文件（不支持目录递归）。走夸克表单上传（`formupload/pre` → OSS 直传 → `upload/finish`）；校验以 **size** 为准（md5 是混淆值）；拒绝上传凭证类本地文件 |
+| `recycle` | `quark recycle [list]` | 回收站列表（**只读**）。夸克只有列表端点，**不提供**清空/还原（登记为 `errno=16` 不支持） |
+| `offline` | `quark offline add <url>` | **不支持（`errno=16`）**：夸克离线端点要求浏览器端加密体（`window.encryption`），bundle 里只有调用点无定义，CLI 无法复现 |
+| `cp` | `quark cp <src> <dst>` | **不支持（`errno=16`）**：夸克 Web 端**没有复制接口**（bundle 检索 `file/copy` 0 命中）。替代路径：`get` + `put` |
 | `mv` | `quark mv <源路径> <目标目录> [--yes]` | 移动。顶层 `src`/`dst`/`op`/`renamed`/`raw`（与 bdp 同构） |
 | `rename` | `quark rename <网盘内路径> <新名字> [--yes]` | 改名（只改名字，不跨目录；跨目录用 `mv`）。**默认只预览**，加 `--yes` 才真改（与 bdp 同口径） |
 | `quota` | `quark quota` | 账号容量（总 / 已用 / 剩余 / 占比 / 会员等级）。数据来自 member 接口的 `total_capacity`/`use_capacity`（权威字节数）。夸克**不返回昵称**，故 `username` 恒为空串 |

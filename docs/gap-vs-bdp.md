@@ -7,17 +7,17 @@
 > 计数可复算：bdp 侧从 `baiduwangpan-cli/bin/bdp.js` 的 `^cmds.<name> =` 去重抽取（41 条）；
 > quark-cli 侧从本仓 `bin/quark.js` 的命令分发抽取（9 条）。分类覆盖 41/41、无重复。
 
-## 计数（现算，2026-12-04，P1 + P2 + P3 三批落地后重算）
+## 计数（现算，2026-12-04，P1 + P2 + P3 + 第 0 批 + 第 1+2 批落地后重算）
 
 | 项 | 数 |
 |---|---|
 | bdp 顶层命令（`bin/bdp.js` 的 `cmds.*` 去重计数） | **41** |
-| quark-cli 命令（本仓 `lib/commands.js` 命令目录） | **19**（初始 9 → P1 +4 → P2 +4 → P3 +2） |
-| 其中与 bdp 同名同义、已对齐 | **18**（初始 8 → P1 +4 → P2 +4 → P3 +2） |
+| quark-cli 命令（本仓 `lib/commands.js` 命令目录） | **23**（初始 9 → P1 +4 → P2 +4 → P3 +2 → 第 1+2 批 +4） |
+| 其中与 bdp 同名同义、已对齐 | **21**（初始 8 → P1 +4 → P2 +4 → P3 +2 → 第 1+2 批 +3） |
 | quark-cli 独有（bdp 无等价物） | **1**（`verify`） |
 | 百度群聊专有（夸克无对应能力，N/A） | **7** |
-| 夸克侧**待补齐** | **16**（初始 26 → P1 补 4 → P2 补 4 → P3 补 2） |
-| **夸克侧无对应接口**（不是差距，是后端没有） | **1**（`cp`） |
+| 夸克侧**待补齐** | **13**（初始 26 → P1 补 4 → P2 补 4 → P3 补 2 → 第 1+2 批补 3） |
+| **夸克侧无对应接口 / 明确不支持**（不是差距，是后端没有） | **5**（`cp`、`offline`、`recycle clear/restore`、`put` 目录递归、`share/password` 的自定义码） |
 
 > 计数口径：quark-cli 侧从 `lib/commands.js` 的命令目录取（**唯一事实来源**，
 > 分发、`--help`、`help <cmd>` 都读它），不再从 `bin/quark.js` 的 switch 里数 ——
@@ -62,7 +62,7 @@
 | `POST /1/clouddrive/file/delete`（bundle 已见） | ✅ **P2 已实测并落地**（ASYNC=2，需轮询 task） |
 | 建目录 `POST /1/clouddrive/file`（`{pdir_fid, file_name, dir_path, dir_init_lock}`） | ✅ **P2 已实测并落地**。⚠️ `dir_init_lock` 必须 `false`：`true` 建的是**上传暂存用的锁定占位目录**（列表里看不到） |
 | 改名 `POST /1/clouddrive/file/rename`（`{fid, file_name}`） | ✅ **P2 已实测并落地**（响应是**空对象**，成功与否要复查列表） |
-| 上传链 `file/upload/pre` → OSS 直传 → `file/upload/auth` → `file/upload/finish`（bundle 已见全链） | ⏳ **未实测** ⇒ **P2b 批次**（最复杂的一块：要算 md5/sha1、直传 OSS、拼 auth_meta）。本轮**不写进实现** |
+| 上传链 `file/formupload/pre` → OSS 直传 → `file/upload/finish` | ✅ **第 1+2 批已实测并落地**（`put`）。实测 6 MiB 上传后下载回来 md5 **逐字节一致**。⚠️ 上传有**两条路径**：`upload_id` 前缀 `form-`（表单，要 OSS 直传）/ `rapid-`（快速，服务端直接 finish） |
 | `cp`（复制） | ❌ **夸克侧无此接口**：两个 bundle（约 7 MB 原文）检索 `/1/clouddrive/file/copy` 与 `copy_file` **0 命中**。⇒ **不是差距而是后端没有**；现实替代路径是 `get` + `put` |
 
 ### B. 免下载读取类（6）：`cat` `head` `tail` `grep` `peek` `preview`
@@ -122,11 +122,12 @@ du 遍历累加的字节数与 quota 的 `used` **逐字节相等**（两条独�
 | `config`：读/写配置（quark-cli 已有 config.js） | ✅ 已实现（P1）：可写键白名单 `userAgent`/`apiBase`/`activeProfile`，凭据类拒绝 |
 | `help <command>`：结构化单命令详情（`--json`） | ✅ 已实现（P1）：**命令目录 `lib/commands.js` 成为唯一事实来源**（分发/`--help`/`help <cmd>` 同源） |
 
-### J. 回收站（1）：`recycle list`（列表/还原/清空）
+### J. 回收站（1）：`recycle list` —— ✅ **只读已落地**，清空/还原**明确不支持**
 
 | 夸克侧接口依据 | 状态 |
 |---|---|
-| bundle 端点表里**没有**回收站类端点 → 需确认（可能是 `file/sort` 的特殊 pdir_fid，或走 `file/delete` 的反向接口） | 未确认 |
+| `GET /1/clouddrive/file/recycle/list`（**实测找到**：bundle 端点表里确实没有，但**真实账号实测可用**；bundle 检索只命中 UI 文案与埋点） | ✅ 已实现（`quark recycle`，只读） |
+| 回收站的**清空 / 还原**端点 | ❌ **不支持（errno=16）**：bundle 里检索不到；`file/delete` 的语义是「移入回收站」而不是「从回收站删除」 |
 
 ### I. MCP 服务（1）：`serve --mcp`
 
