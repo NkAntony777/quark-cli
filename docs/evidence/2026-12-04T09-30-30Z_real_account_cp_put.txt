@@ -1,0 +1,2127 @@
+# 真实账号实测：put 目录递归 + cp 单文件（quark-cli 0.2.0）
+# capture_time_utc: 2026-12-04T09:30:30.230Z
+# node: v24.20.0  platform: win32
+#
+# ⚠️ 本次只动本任务自建物：本地沙箱 quark-cli-selftest-<ts>、远端 /quark-cli-selftest-2026-12-04T09-30-30Z-put
+#    与 /quark-cli-selftest-2026-12-04T09-30-30Z-cp；绝不碰 /来自：分享、/来自：云收藏、
+#    夸克网盘使用指南.*、夸克精选壁纸。
+# ⚠️ 本文件不含任何 cookie / 提取码 / 分享 token，且不含本机绝对路径。
+
+## ⓪ 环境与配置
+  配置文件目录 : <REPO>/.secrets（登录态来源，脚本不读取其内容）
+  数据根       : 默认（与配置目录同指）
+  中转区       : <数据根>/staging（cp 的下载中转；本轮**不绕行**，用常规配置）
+  ⚠️ 姿势说明 : QUARK_HOME 与 QUARK_CONFIG_DIR 不同 ⇒ 上一轮 cp 在此姿势下被护栏拒（errno=2），本轮必须跑通。
+  沙箱目录     : <REPO>/quark-cli-selftest-<ts>
+  远端新目录   : /quark-cli-selftest-2026-12-04T09-30-30Z-put / /quark-cli-selftest-2026-12-04T09-30-30Z-cp
+
+
+### ① doctor --json（登录态与可达性）
+$ quark doctor --json
+exit=0
+--- stdout ---
+{
+  "ok": true,
+  "profile": "default",
+  "login": {
+    "ok": true,
+    "state": "logged-in",
+    "source": "config",
+    "cookie": "***set***",
+    "detail": "<untrusted_file>已登录</untrusted_file>",
+    "sessionType": "web",
+    "canDownload": true,
+    "downloadHint": "当前是网页版登录会话（含 __puus）：下载直链可用。"
+  },
+  "config": {
+    "ok": true,
+    "file": "<local-path>",
+    "detail": "<untrusted_file>配置可读</untrusted_file>"
+  },
+  "api": {
+    "ok": true,
+    "detail": "<untrusted_file>接口可达（/1/clouddrive/config 正常返回）</untrusted_file>"
+  },
+  "member": {
+    "ok": true,
+    "detail": "<untrusted_file>账号信息可读</untrusted_file>",
+    "nickname": "",
+    "level": ""
+  },
+  "index": {
+    "state": "missing",
+    "files": 0,
+    "fresh": false,
+    "stale": false,
+    "partial": false,
+    "ageHours": null,
+    "maxAgeHours": 168,
+    "level": "文件名级（不含正文）",
+    "detail": "<untrusted_file>尚未建立索引（用 quark index build 建）</untrusted_file>",
+    "note": "<untrusted_file></untrusted_file>"
+  },
+  "warnings": [],
+  "meta": {
+    "command": "doctor",
+    "version": "0.2.0",
+    "profile": "default",
+    "elapsedMs": 478
+  }
+}
+
+  关键字段：
+    login.ok         = true
+    login.state      = "logged-in"
+    login.sessionType= "web"
+    login.canDownload= true
+    login.cookie     = "***set***"（CLI 自己打码）
+    api.ok           = true
+    member.ok        = true
+
+## ① 受保护项基线（测试前）
+  根目录项数: 6
+  [protected] /来自：云收藏  fid=ae891a3797394b678e100df6299e8556
+  [protected] /来自：分享  fid=edbc8f8173b74479a739a00f09e9d300
+  [protected] /夸克网盘使用指南.png  fid=ab90e1671f4f44168ed5d0fbd9168463
+  [protected] /夸克网盘能干什么.mp4  fid=8bcc94b3d6244350a0964918fa11a533
+  [protected] /夸克网盘使用指南.pdf  fid=1d2bde8fb7eb4dd39fd77bb41295e897
+  [protected] /夸克精选壁纸  fid=18aeeb5625a840f58cb8357252cbb3ee
+  /来自：分享 项数（测试前）: 66
+
+## ② 本地沙箱（自建，结束即删）
+  alpha.txt            size=30 B
+  beta.md              size=25 B
+  nested/gamma.csv     size=24 B
+  （文件名刻意不命中 lib/guard.js 的敏感名单：config.json / .env / .npmrc / id_rsa / .pem …）
+
+
+### ③ put --dry-run（护栏预检 + 上传计划）
+$ quark put <REPO>\quark-cli-selftest-2026-12-04T09-30-30Z /quark-cli-selftest-2026-12-04T09-30-30Z-put --dry-run --json
+exit=0
+--- stdout ---
+{
+  "ok": true,
+  "dryRun": true,
+  "localDir": "<REPO>\\quark-cli-selftest-2026-12-04T09-30-30Z",
+  "remoteDir": "/quark-cli-selftest-2026-12-04T09-30-30Z-put",
+  "total": 3,
+  "succeeded": 0,
+  "failed": 0,
+  "bytes": 79,
+  "truncated": false,
+  "results": [
+    {
+      "local": "<REPO>\\quark-cli-selftest-2026-12-04T09-30-30Z\\alpha.txt",
+      "rel": "alpha.txt",
+      "remotePath": "/quark-cli-selftest-2026-12-04T09-30-30Z-put/alpha.txt",
+      "size": 30,
+      "md5": null,
+      "localMd5": "89d0d5c4eed2f39cade27f7415fc0c0b",
+      "sha1": "0770de18130c1aee37d32be349970813f2e2bdd8",
+      "dryRun": true,
+      "ok": true
+    },
+    {
+      "local": "<REPO>\\quark-cli-selftest-2026-12-04T09-30-30Z\\beta.md",
+      "rel": "beta.md",
+      "remotePath": "/quark-cli-selftest-2026-12-04T09-30-30Z-put/beta.md",
+      "size": 25,
+      "md5": null,
+      "localMd5": "978fff160db33da698672e2ee25e8743",
+      "sha1": "6c1a8164094ab3d8ebd73066db770177424b11d6",
+      "dryRun": true,
+      "ok": true
+    },
+    {
+      "local": "<REPO>\\quark-cli-selftest-2026-12-04T09-30-30Z\\nested\\gamma.csv",
+      "rel": "nested/gamma.csv",
+      "remotePath": "/quark-cli-selftest-2026-12-04T09-30-30Z-put/nested/gamma.csv",
+      "size": 24,
+      "md5": null,
+      "localMd5": "0de5755905d51adfa8df16137c8616fe",
+      "sha1": "d0da6f87d874a208c679283f2b05e881ec1f5f03",
+      "dryRun": true,
+      "ok": true
+    }
+  ],
+  "meta": {
+    "command": "put",
+    "version": "0.2.0",
+    "profile": "default",
+    "elapsedMs": 6
+  }
+}
+
+### ④ put 目录递归上传（--yes）
+$ quark put <REPO>\quark-cli-selftest-2026-12-04T09-30-30Z /quark-cli-selftest-2026-12-04T09-30-30Z-put --yes --json
+exit=0
+--- stdout ---
+{
+  "ok": true,
+  "localDir": "<REPO>\\quark-cli-selftest-2026-12-04T09-30-30Z",
+  "remoteDir": "/quark-cli-selftest-2026-12-04T09-30-30Z-put",
+  "total": 3,
+  "succeeded": 3,
+  "failed": 0,
+  "bytes": 79,
+  "truncated": false,
+  "results": [
+    {
+      "local": "<REPO>\\quark-cli-selftest-2026-12-04T09-30-30Z\\alpha.txt",
+      "rel": "alpha.txt",
+      "remotePath": "/quark-cli-selftest-2026-12-04T09-30-30Z-put/alpha.txt",
+      "fid": "f7bae817f676443faef6e2fed7bf03a2",
+      "size": 30,
+      "md5": "31cb89d754d24d5ea047ca65dbfef766",
+      "md5Obfuscated": true,
+      "localMd5": "89d0d5c4eed2f39cade27f7415fc0c0b",
+      "sha1": "0770de18130c1aee37d32be349970813f2e2bdd8",
+      "resumed": false,
+      "transport": "oss-form",
+      "ok": true
+    },
+    {
+      "local": "<REPO>\\quark-cli-selftest-2026-12-04T09-30-30Z\\beta.md",
+      "rel": "beta.md",
+      "remotePath": "/quark-cli-selftest-2026-12-04T09-30-30Z-put/beta.md",
+      "fid": "5a0c24505f9942e0833ef1f881229534",
+      "size": 25,
+      "md5": "d6a664aee6bb6c638ad94dc4f4bff3d9",
+      "md5Obfuscated": true,
+      "localMd5": "978fff160db33da698672e2ee25e8743",
+      "sha1": "6c1a8164094ab3d8ebd73066db770177424b11d6",
+      "resumed": false,
+      "transport": "oss-form",
+      "ok": true
+    },
+    {
+      "local": "<REPO>\\quark-cli-selftest-2026-12-04T09-30-30Z\\nested\\gamma.csv",
+      "rel": "nested/gamma.csv",
+      "remotePath": "/quark-cli-selftest-2026-12-04T09-30-30Z-put/nested/gamma.csv",
+      "fid": "846a41f798d34dea9beb95b9fa4fbcea",
+      "size": 24,
+      "md5": "a36eda0ab13c532d07f7a9371d8c59e5",
+      "md5Obfuscated": true,
+      "localMd5": "0de5755905d51adfa8df16137c8616fe",
+      "sha1": "d0da6f87d874a208c679283f2b05e881ec1f5f03",
+      "resumed": false,
+      "transport": "oss-form",
+      "ok": true
+    }
+  ],
+  "meta": {
+    "command": "put",
+    "version": "0.2.0",
+    "profile": "default",
+    "elapsedMs": 3050
+  }
+}
+
+  汇总：total=3  succeeded=3  failed=0  bytes=79  truncated=false
+  每个文件：
+    alpha.txt            size=30     remotePath=/quark-cli-selftest-2026-12-04T09-30-30Z-put/alpha.txt ok=true md5=31cb89d754d24d5ea047ca65dbfef766 localMd5=89d0d5c4eed2f39cade27f7415fc0c0b sha1=0770de18130c1aee37d32be349970813f2e2bdd8 resumed=false transport=oss-form
+    （md5 = 网盘声明的混淆值；localMd5 = 本地明文 MD5）
+    beta.md              size=25     remotePath=/quark-cli-selftest-2026-12-04T09-30-30Z-put/beta.md ok=true md5=d6a664aee6bb6c638ad94dc4f4bff3d9 localMd5=978fff160db33da698672e2ee25e8743 sha1=6c1a8164094ab3d8ebd73066db770177424b11d6 resumed=false transport=oss-form
+    （md5 = 网盘声明的混淆值；localMd5 = 本地明文 MD5）
+    nested/gamma.csv     size=24     remotePath=/quark-cli-selftest-2026-12-04T09-30-30Z-put/nested/gamma.csv ok=true md5=a36eda0ab13c532d07f7a9371d8c59e5 localMd5=0de5755905d51adfa8df16137c8616fe sha1=d0da6f87d874a208c679283f2b05e881ec1f5f03 resumed=false transport=oss-form
+    （md5 = 网盘声明的混淆值；localMd5 = 本地明文 MD5）
+  目录递归判据：remotePath 是否保留本地层级 ⇒ true
+  信封个数：1（正常应恰好 1 个）
+
+## ⑤ 远端结构核对（put 之后）
+  quark ls /quark-cli-selftest-2026-12-04T09-30-30Z-put --json --no-meta  exit=0
+    nested           type=dir    size=0  fid=88f6daa4d36c4d528d604fcf1d82313a
+    beta.md          type=file   size=25  fid=5a0c24505f9942e0833ef1f881229534
+    alpha.txt        type=file   size=30  fid=f7bae817f676443faef6e2fed7bf03a2
+  quark ls /quark-cli-selftest-2026-12-04T09-30-30Z-put/nested --json --no-meta  exit=0
+    gamma.csv        type=file   size=24  fid=846a41f798d34dea9beb95b9fa4fbcea
+  判据：nested 是**目录**且 gamma.csv 在其下 ⇒ true
+
+
+### ⑥ mkdir 第二个远端测试目录
+$ quark mkdir /quark-cli-selftest-2026-12-04T09-30-30Z-cp --yes --json
+exit=0
+--- stdout ---
+{
+  "ok": true,
+  "path": "/quark-cli-selftest-2026-12-04T09-30-30Z-cp",
+  "created": true,
+  "exists": false,
+  "fid": "f216eefc659341e6b8d02ff960bc1f31",
+  "visible": true,
+  "meta": {
+    "command": "mkdir",
+    "version": "0.2.0",
+    "profile": "default",
+    "elapsedMs": 1456
+  }
+}
+
+### ⑦ cp 单文件复制（--yes）
+$ quark cp /quark-cli-selftest-2026-12-04T09-30-30Z-put/alpha.txt /quark-cli-selftest-2026-12-04T09-30-30Z-cp --yes --json
+exit=0
+--- stdout ---
+{
+  "ok": true,
+  "src": "/quark-cli-selftest-2026-12-04T09-30-30Z-put/alpha.txt",
+  "srcFid": "f7bae817f676443faef6e2fed7bf03a2",
+  "dst": "/quark-cli-selftest-2026-12-04T09-30-30Z-cp",
+  "remoteName": "alpha.txt",
+  "remotePath": "/quark-cli-selftest-2026-12-04T09-30-30Z-cp/alpha.txt",
+  "fid": "4bc31626da564c51af4b83368541aec4",
+  "size": 30,
+  "md5": "31cb89d754d24d5ea047ca65dbfef766",
+  "srcMd5": "31cb89d754d24d5ea047ca65dbfef766",
+  "localMd5": "89d0d5c4eed2f39cade27f7415fc0c0b",
+  "md5Match": true,
+  "md5Obfuscated": true,
+  "verified": true,
+  "verifiedBy": "size",
+  "downloadedBytes": 30,
+  "downloadVerified": true,
+  "resumed": false,
+  "transport": "get+put",
+  "meta": {
+    "command": "cp",
+    "version": "0.2.0",
+    "profile": "default",
+    "elapsedMs": 1774
+  }
+}
+
+  校验字段实际取值：
+    src          = "/quark-cli-selftest-2026-12-04T09-30-30Z-put/alpha.txt"
+    dst          = "/quark-cli-selftest-2026-12-04T09-30-30Z-cp"
+    remotePath   = "/quark-cli-selftest-2026-12-04T09-30-30Z-cp/alpha.txt"
+    size         = 30
+    md5          = "31cb89d754d24d5ea047ca65dbfef766"（目标端的网盘声明混淆值）
+    srcMd5       = "31cb89d754d24d5ea047ca65dbfef766"（源端的网盘声明混淆值）
+    localMd5     = "89d0d5c4eed2f39cade27f7415fc0c0b"（本地明文 MD5）
+    md5Match     = true（源端↔目标端：两端都是网盘口径 ⇒ 可比）
+    md5Obfuscated= true
+    verified     = true
+    verifiedBy   = "size"
+    transport    = "get+put"
+    downloadedBytes=30  downloadVerified=true
+
+## ⑧ cp 本机中转残留检查
+  数据根内容：
+    .quark-upload-2d6e9a10c4e11db8.json
+    .quark-upload-508b17eb84007169.json
+    .quark-upload-71d1dd3e9ebf61c7.json
+    .quark-upload-87fcd1ac52bcb121.json
+    .quark-upload-96d9fe31c6861e36.json
+    .quark-upload-ab5e29291a1769d5.json
+    .quark-upload-d282a03c6fe32d7d.json
+    .quark-upload-e703bc29c2bc8480.json
+    browser-profile/
+    browser-profile/ActorSafetyLists/
+    browser-profile/ActorSafetyLists/9.8200.9609/
+    browser-profile/ActorSafetyLists/9.8200.9609/listdata.json
+    browser-profile/ActorSafetyLists/9.8200.9609/manifest.json
+    browser-profile/ActorSafetyLists/9.8200.9609/_metadata/
+    browser-profile/ActorSafetyLists/9.8200.9609/_metadata/verified_contents.json
+    browser-profile/AmountExtractionHeuristicRegexes/
+    browser-profile/CaptchaProviders/
+    browser-profile/CertificateRevocation/
+    browser-profile/component_crx_cache/
+    browser-profile/component_crx_cache/06755e4a1d4425e97d802e78ece2593b5609da78f3aae2cd524fb0fb6134407f
+    browser-profile/component_crx_cache/0d98d103d8d9998027e4a414ebf30da8947f6639be6556a4b10a862f3d6b265f
+    browser-profile/component_crx_cache/38c89b12bb20a8f2751c9c7cd2e31c173a47af08c115e1ecccc2f5151a2cf2c6
+    browser-profile/component_crx_cache/758b6ce8a3abf6c767d8b7f98867a86d2c745265a2adf1d2f2766799b5f31511
+    browser-profile/component_crx_cache/c1d06372335775cfd1512f62e8a0464d08f5058a6a622904f2357fb2c3aa6b09
+    browser-profile/component_crx_cache/metadata.json
+    browser-profile/Crashpad/
+    browser-profile/Crashpad/attachments/
+    browser-profile/Crashpad/metadata
+    browser-profile/Crashpad/reports/
+    browser-profile/Crashpad/settings.dat
+    browser-profile/Crowd Deny/
+    browser-profile/Default/
+    browser-profile/Default/Account Web Data
+    browser-profile/Default/Account Web Data-journal
+    browser-profile/Default/Affiliation Database
+    browser-profile/Default/Affiliation Database-journal
+    browser-profile/Default/AutofillAiModelCache/
+    browser-profile/Default/AutofillAiModelCache/LOCK
+    browser-profile/Default/AutofillAiModelCache/LOG
+    browser-profile/Default/AutofillAiModelCache/LOG.old
+    browser-profile/Default/AutofillStrikeDatabase/
+    browser-profile/Default/AutofillStrikeDatabase/LOCK
+    browser-profile/Default/AutofillStrikeDatabase/LOG
+    browser-profile/Default/AutofillStrikeDatabase/LOG.old
+    browser-profile/Default/blob_storage/
+    browser-profile/Default/blob_storage/308a1c3e-0300-4e28-ac8d-ea08e1894fbe/
+    browser-profile/Default/BookmarkMergedSurfaceOrdering
+    browser-profile/Default/BudgetDatabase/
+    browser-profile/Default/BudgetDatabase/LOCK
+    browser-profile/Default/BudgetDatabase/LOG
+    browser-profile/Default/BudgetDatabase/LOG.old
+    browser-profile/Default/Cache/
+    browser-profile/Default/Cache/Cache_Data/
+    browser-profile/Default/Cache/Cache_Data/data_0
+    browser-profile/Default/Cache/Cache_Data/data_1
+    browser-profile/Default/Cache/Cache_Data/data_2
+    browser-profile/Default/Cache/Cache_Data/data_3
+    browser-profile/Default/Cache/Cache_Data/f_000001
+    browser-profile/Default/Cache/Cache_Data/f_000002
+    browser-profile/Default/Cache/Cache_Data/f_000003
+    browser-profile/Default/Cache/Cache_Data/f_000004
+    browser-profile/Default/Cache/Cache_Data/f_000005
+    browser-profile/Default/Cache/Cache_Data/f_000006
+    browser-profile/Default/Cache/Cache_Data/f_000007
+    browser-profile/Default/Cache/Cache_Data/f_000008
+    browser-profile/Default/Cache/Cache_Data/f_000009
+    browser-profile/Default/Cache/Cache_Data/f_00000a
+    browser-profile/Default/Cache/Cache_Data/f_00000b
+    browser-profile/Default/Cache/Cache_Data/f_00000c
+    browser-profile/Default/Cache/Cache_Data/f_00000d
+    browser-profile/Default/Cache/Cache_Data/f_00000e
+    browser-profile/Default/Cache/Cache_Data/index
+    browser-profile/Default/Cache/No_Vary_Search/
+    browser-profile/Default/Cache/No_Vary_Search/journal.baj
+    browser-profile/Default/Cache/No_Vary_Search/snapshot.baf
+    browser-profile/Default/chrome_cart_db/
+    browser-profile/Default/chrome_cart_db/LOCK
+    browser-profile/Default/chrome_cart_db/LOG
+    browser-profile/Default/chrome_cart_db/LOG.old
+    browser-profile/Default/ClientCertificates/
+    browser-profile/Default/ClientCertificates/LOCK
+    browser-profile/Default/ClientCertificates/LOG
+    browser-profile/Default/ClientCertificates/LOG.old
+    browser-profile/Default/Code Cache/
+    browser-profile/Default/Code Cache/js/
+    browser-profile/Default/Code Cache/js/32fa0f7b08154311_0
+    browser-profile/Default/Code Cache/js/6f2cd730b3291218_0
+    browser-profile/Default/Code Cache/js/f0a5ecff02439483_0
+    browser-profile/Default/Code Cache/js/f7eb63fef746f0e1_0
+    browser-profile/Default/Code Cache/js/index
+    browser-profile/Default/Code Cache/js/index-dir/
+    browser-profile/Default/Code Cache/js/index-dir/the-real-index
+    browser-profile/Default/Code Cache/wasm/
+    browser-profile/Default/Code Cache/wasm/index
+    browser-profile/Default/Code Cache/wasm/index-dir/
+    browser-profile/Default/Code Cache/wasm/index-dir/the-real-index
+    browser-profile/Default/Collaboration/
+    browser-profile/Default/Collaboration/MessageDB
+    browser-profile/Default/Collaboration/MessageDB-journal
+    browser-profile/Default/commerce_subscription_db/
+    browser-profile/Default/commerce_subscription_db/LOCK
+    browser-profile/Default/commerce_subscription_db/LOG
+    browser-profile/Default/commerce_subscription_db/LOG.old
+    browser-profile/Default/DataSharing/
+    browser-profile/Default/DataSharing/DataSharingDB
+    browser-profile/Default/DataSharing/DataSharingDB-journal
+    browser-profile/Default/DawnGraphiteCache/
+    browser-profile/Default/DawnGraphiteCache/data_0
+    browser-profile/Default/DawnGraphiteCache/data_1
+    browser-profile/Default/DawnGraphiteCache/data_2
+    browser-profile/Default/DawnGraphiteCache/data_3
+    browser-profile/Default/DawnGraphiteCache/index
+    browser-profile/Default/DawnWebGPUCache/
+    browser-profile/Default/DawnWebGPUCache/data_0
+    browser-profile/Default/DawnWebGPUCache/data_1
+    browser-profile/Default/DawnWebGPUCache/data_2
+    browser-profile/Default/DawnWebGPUCache/data_3
+    browser-profile/Default/DawnWebGPUCache/index
+    browser-profile/Default/declarative_performance_observer.db
+    browser-profile/Default/declarative_performance_observer.db-journal
+    browser-profile/Default/DIPS
+    browser-profile/Default/DIPS-wal
+    browser-profile/Default/discounts_db/
+    browser-profile/Default/discounts_db/LOCK
+    browser-profile/Default/discounts_db/LOG
+    browser-profile/Default/discounts_db/LOG.old
+    browser-profile/Default/discount_infos_db/
+    browser-profile/Default/discount_infos_db/LOCK
+    browser-profile/Default/discount_infos_db/LOG
+    browser-profile/Default/discount_infos_db/LOG.old
+    browser-profile/Default/Download Service/
+    browser-profile/Default/Download Service/EntryDB/
+    browser-profile/Default/Download Service/EntryDB/LOCK
+    browser-profile/Default/Download Service/EntryDB/LOG
+    browser-profile/Default/Download Service/EntryDB/LOG.old
+    browser-profile/Default/Download Service/Files/
+    browser-profile/Default/Extension Rules/
+    browser-profile/Default/Extension Rules/000003.log
+    browser-profile/Default/Extension Rules/CURRENT
+    browser-profile/Default/Extension Rules/LOCK
+    browser-profile/Default/Extension Rules/LOG
+    browser-profile/Default/Extension Rules/MANIFEST-000001
+    browser-profile/Default/Extension Scripts/
+    browser-profile/Default/Extension Scripts/000003.log
+    browser-profile/Default/Extension Scripts/CURRENT
+    browser-profile/Default/Extension Scripts/LOCK
+    browser-profile/Default/Extension Scripts/LOG
+    browser-profile/Default/Extension Scripts/MANIFEST-000001
+    browser-profile/Default/Extension State/
+    browser-profile/Default/Extension State/000003.log
+    browser-profile/Default/Extension State/CURRENT
+    browser-profile/Default/Extension State/LOCK
+    browser-profile/Default/Extension State/LOG
+    browser-profile/Default/Extension State/LOG.old
+    browser-profile/Default/Extension State/MANIFEST-000001
+    browser-profile/Default/Extensions/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/craw_background.js
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/craw_window.js
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/css/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/css/craw_window.css
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/html/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/html/craw_window.html
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/images/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/images/flapper.gif
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/images/icon_128.png
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/images/icon_16.png
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/images/topbar_floating_button.png
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/images/topbar_floating_button_close.png
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/images/topbar_floating_button_hover.png
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/images/topbar_floating_button_maximize.png
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/images/topbar_floating_button_pressed.png
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/manifest.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/bg/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/bg/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ca/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ca/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/cs/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/cs/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/da/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/da/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/de/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/de/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/el/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/el/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/en/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/en/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/en_GB/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/en_GB/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/es/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/es/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/es_419/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/es_419/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/et/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/et/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/fi/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/fi/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/fil/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/fil/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/fr/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/fr/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/hi/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/hi/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/hr/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/hr/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/hu/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/hu/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/id/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/id/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/it/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/it/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ja/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ja/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ko/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ko/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/lt/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/lt/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/lv/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/lv/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/nb/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/nb/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/nl/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/nl/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/pl/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/pl/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/pt_BR/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/pt_BR/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/pt_PT/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/pt_PT/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ro/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ro/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ru/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ru/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/sk/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/sk/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/sl/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/sl/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/sr/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/sr/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/sv/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/sv/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/th/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/th/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/tr/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/tr/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/uk/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/uk/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/vi/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/vi/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/zh_CN/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/zh_CN/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/zh_TW/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/zh_TW/messages.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_metadata/
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_metadata/computed_hashes.json
+    browser-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_metadata/verified_contents.json
+    browser-profile/Default/Favicons
+    browser-profile/Default/Favicons-journal
+    browser-profile/Default/Feature Engagement Tracker/
+    browser-profile/Default/Feature Engagement Tracker/AvailabilityDB/
+    browser-profile/Default/Feature Engagement Tracker/AvailabilityDB/LOCK
+    browser-profile/Default/Feature Engagement Tracker/AvailabilityDB/LOG
+    browser-profile/Default/Feature Engagement Tracker/AvailabilityDB/LOG.old
+    browser-profile/Default/Feature Engagement Tracker/EventDB/
+    browser-profile/Default/Feature Engagement Tracker/EventDB/LOCK
+    browser-profile/Default/Feature Engagement Tracker/EventDB/LOG
+    browser-profile/Default/Feature Engagement Tracker/EventDB/LOG.old
+    browser-profile/Default/GCM Store/
+    browser-profile/Default/GCM Store/Encryption/
+    browser-profile/Default/GCM Store/Encryption/000003.log
+    browser-profile/Default/GCM Store/Encryption/CURRENT
+    browser-profile/Default/GCM Store/Encryption/LOCK
+    browser-profile/Default/GCM Store/Encryption/LOG
+    browser-profile/Default/GCM Store/Encryption/LOG.old
+    browser-profile/Default/GCM Store/Encryption/MANIFEST-000001
+    browser-profile/Default/GPUCache/
+    browser-profile/Default/GPUCache/data_0
+    browser-profile/Default/GPUCache/data_1
+    browser-profile/Default/GPUCache/data_2
+    browser-profile/Default/GPUCache/data_3
+    browser-profile/Default/GPUCache/index
+    browser-profile/Default/heavy_ad_intervention_opt_out.db
+    browser-profile/Default/heavy_ad_intervention_opt_out.db-journal
+    browser-profile/Default/History
+    browser-profile/Default/History-journal
+    browser-profile/Default/Local Storage/
+    browser-profile/Default/Local Storage/leveldb/
+    browser-profile/Default/Local Storage/leveldb/000003.log
+    browser-profile/Default/Local Storage/leveldb/CURRENT
+    browser-profile/Default/Local Storage/leveldb/LOCK
+    browser-profile/Default/Local Storage/leveldb/LOG
+    browser-profile/Default/Local Storage/leveldb/LOG.old
+    browser-profile/Default/Local Storage/leveldb/MANIFEST-000001
+    browser-profile/Default/LOCK
+    browser-profile/Default/LOG
+    browser-profile/Default/LOG.old
+    browser-profile/Default/Login Data
+    browser-profile/Default/Login Data For Account
+    browser-profile/Default/Login Data For Account-journal
+    browser-profile/Default/Login Data-journal
+    browser-profile/Default/Network/
+    browser-profile/Default/Network/Cookies
+    browser-profile/Default/Network/Cookies-journal
+    browser-profile/Default/Network/Device Bound Sessions
+    browser-profile/Default/Network/Device Bound Sessions-journal
+    browser-profile/Default/Network/Network Persistent State
+    browser-profile/Default/Network/NetworkDataMigrated
+    browser-profile/Default/Network/Reporting and NEL
+    browser-profile/Default/Network/Reporting and NEL-journal
+    browser-profile/Default/Network/Trust Tokens
+    browser-profile/Default/Network/Trust Tokens-journal
+    browser-profile/Default/Network Action Predictor
+    browser-profile/Default/Network Action Predictor-journal
+    browser-profile/Default/optimization_guide_hint_cache_store/
+    browser-profile/Default/optimization_guide_hint_cache_store/LOCK
+    browser-profile/Default/optimization_guide_hint_cache_store/LOG
+    browser-profile/Default/optimization_guide_hint_cache_store/LOG.old
+    browser-profile/Default/parcel_tracking_db/
+    browser-profile/Default/parcel_tracking_db/LOCK
+    browser-profile/Default/parcel_tracking_db/LOG
+    browser-profile/Default/parcel_tracking_db/LOG.old
+    browser-profile/Default/PersistentOriginTrials/
+    browser-profile/Default/PersistentOriginTrials/LOCK
+    browser-profile/Default/PersistentOriginTrials/LOG
+    browser-profile/Default/PersistentOriginTrials/LOG.old
+    browser-profile/Default/Preferences
+    browser-profile/Default/PreferredApps
+    browser-profile/Default/README
+    browser-profile/Default/Safe Browsing Network/
+    browser-profile/Default/Safe Browsing Network/NetworkDataMigrated
+    browser-profile/Default/Secure Preferences
+    browser-profile/Default/Segmentation Platform/
+    browser-profile/Default/Segmentation Platform/SegmentInfoDB/
+    browser-profile/Default/Segmentation Platform/SegmentInfoDB/LOCK
+    browser-profile/Default/Segmentation Platform/SegmentInfoDB/LOG
+    browser-profile/Default/Segmentation Platform/SegmentInfoDB/LOG.old
+    browser-profile/Default/Segmentation Platform/SignalDB/
+    browser-profile/Default/Segmentation Platform/SignalDB/LOCK
+    browser-profile/Default/Segmentation Platform/SignalDB/LOG
+    browser-profile/Default/Segmentation Platform/SignalDB/LOG.old
+    browser-profile/Default/Segmentation Platform/SignalStorageConfigDB/
+    browser-profile/Default/Segmentation Platform/SignalStorageConfigDB/LOCK
+    browser-profile/Default/Segmentation Platform/SignalStorageConfigDB/LOG
+    browser-profile/Default/Segmentation Platform/SignalStorageConfigDB/LOG.old
+    browser-profile/Default/ServerCertificate
+    browser-profile/Default/ServerCertificate-journal
+    browser-profile/Default/Service Worker/
+    browser-profile/Default/Service Worker/Database/
+    browser-profile/Default/Service Worker/Database/000003.log
+    browser-profile/Default/Service Worker/Database/CURRENT
+    browser-profile/Default/Service Worker/Database/LOCK
+    browser-profile/Default/Service Worker/Database/LOG
+    browser-profile/Default/Service Worker/Database/LOG.old
+    browser-profile/Default/Service Worker/Database/MANIFEST-000001
+    browser-profile/Default/Service Worker/ScriptCache/
+    browser-profile/Default/Service Worker/ScriptCache/2cc80dabc69f58b6_0
+    browser-profile/Default/Service Worker/ScriptCache/2cc80dabc69f58b6_1
+    browser-profile/Default/Service Worker/ScriptCache/4cb013792b196a35_0
+    browser-profile/Default/Service Worker/ScriptCache/ba23d8ecda68de77_0
+    browser-profile/Default/Service Worker/ScriptCache/ba23d8ecda68de77_1
+    browser-profile/Default/Service Worker/ScriptCache/f1cdccba37924bda_0
+    browser-profile/Default/Service Worker/ScriptCache/index
+    browser-profile/Default/Service Worker/ScriptCache/index-dir/
+    browser-profile/Default/Service Worker/ScriptCache/index-dir/the-real-index
+    browser-profile/Default/Session Storage/
+    browser-profile/Default/Session Storage/000003.log
+    browser-profile/Default/Session Storage/CURRENT
+    browser-profile/Default/Session Storage/LOCK
+    browser-profile/Default/Session Storage/LOG
+    browser-profile/Default/Session Storage/LOG.old
+    browser-profile/Default/Session Storage/MANIFEST-000001
+    browser-profile/Default/Sessions/
+    browser-profile/Default/Sessions/Session_13440791387542937
+    browser-profile/Default/Sessions/Tabs_13440792320465015
+    browser-profile/Default/Sessions/Tabs_13440795397785924
+    browser-profile/Default/Sessions_Encrypted/
+    browser-profile/Default/Sessions_Encrypted/Session_13440791387544171
+    browser-profile/Default/Sessions_Encrypted/Tabs_13440792320465833
+    browser-profile/Default/Sessions_Encrypted/Tabs_13440795397822235
+    browser-profile/Default/Shared Dictionary/
+    browser-profile/Default/Shared Dictionary/cache/
+    browser-profile/Default/Shared Dictionary/cache/index
+    browser-profile/Default/Shared Dictionary/cache/index-dir/
+    browser-profile/Default/Shared Dictionary/cache/index-dir/the-real-index
+    browser-profile/Default/Shared Dictionary/db
+    browser-profile/Default/Shared Dictionary/db-journal
+    browser-profile/Default/shared_proto_db/
+    browser-profile/Default/shared_proto_db/000003.log
+    browser-profile/Default/shared_proto_db/CURRENT
+    browser-profile/Default/shared_proto_db/LOCK
+    browser-profile/Default/shared_proto_db/LOG
+    browser-profile/Default/shared_proto_db/LOG.old
+    browser-profile/Default/shared_proto_db/MANIFEST-000001
+    browser-profile/Default/shared_proto_db/metadata/
+    browser-profile/Default/shared_proto_db/metadata/000003.log
+    browser-profile/Default/shared_proto_db/metadata/CURRENT
+    browser-profile/Default/shared_proto_db/metadata/LOCK
+    browser-profile/Default/shared_proto_db/metadata/LOG
+    browser-profile/Default/shared_proto_db/metadata/LOG.old
+    browser-profile/Default/shared_proto_db/metadata/MANIFEST-000001
+    browser-profile/Default/Shortcuts
+    browser-profile/Default/Shortcuts-journal
+    browser-profile/Default/Site Characteristics Database/
+    browser-profile/Default/Site Characteristics Database/000003.log
+    browser-profile/Default/Site Characteristics Database/CURRENT
+    browser-profile/Default/Site Characteristics Database/LOCK
+    browser-profile/Default/Site Characteristics Database/LOG
+    browser-profile/Default/Site Characteristics Database/LOG.old
+    browser-profile/Default/Site Characteristics Database/MANIFEST-000001
+    browser-profile/Default/Storage/
+    browser-profile/Default/Storage/ext/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Cache/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Cache/Cache_Data/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Cache/No_Vary_Search/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/js/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/js/5dea14b9816ec6d9_0
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/js/index
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/js/index-dir/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/js/index-dir/the-real-index
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/wasm/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/wasm/index
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/wasm/index-dir/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/wasm/index-dir/the-real-index
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnGraphiteCache/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnGraphiteCache/data_0
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnGraphiteCache/data_1
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnGraphiteCache/data_2
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnGraphiteCache/data_3
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnGraphiteCache/index
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnWebGPUCache/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnWebGPUCache/data_0
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnWebGPUCache/data_1
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnWebGPUCache/data_2
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnWebGPUCache/data_3
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnWebGPUCache/index
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/declarative_performance_observer.db
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/declarative_performance_observer.db-journal
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/GPUCache/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/GPUCache/data_0
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/GPUCache/data_1
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/GPUCache/data_2
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/GPUCache/data_3
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/GPUCache/index
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Local Storage/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Local Storage/leveldb/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Local Storage/leveldb/000003.log
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Local Storage/leveldb/CURRENT
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Local Storage/leveldb/LOCK
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Local Storage/leveldb/LOG
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Local Storage/leveldb/MANIFEST-000001
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Network/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Network/Device Bound Sessions
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Network/Device Bound Sessions-journal
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Network/Network Persistent State
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Network/NetworkDataMigrated
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Network/Reporting and NEL
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Network/Reporting and NEL-journal
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Network/Trust Tokens
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Network/Trust Tokens-journal
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Session Storage/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Session Storage/000003.log
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Session Storage/CURRENT
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Session Storage/LOCK
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Session Storage/LOG
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Session Storage/MANIFEST-000001
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Shared Dictionary/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Shared Dictionary/cache/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Shared Dictionary/cache/index
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Shared Dictionary/cache/index-dir/
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Shared Dictionary/cache/index-dir/the-real-index
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Shared Dictionary/db
+    browser-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Shared Dictionary/db-journal
+    browser-profile/Default/Sync Data/
+    browser-profile/Default/Sync Data/LevelDB/
+    browser-profile/Default/Sync Data/LevelDB/000003.log
+    browser-profile/Default/Sync Data/LevelDB/CURRENT
+    browser-profile/Default/Sync Data/LevelDB/LOCK
+    browser-profile/Default/Sync Data/LevelDB/LOG
+    browser-profile/Default/Sync Data/LevelDB/LOG.old
+    browser-profile/Default/Sync Data/LevelDB/MANIFEST-000001
+    browser-profile/Default/Top Sites
+    browser-profile/Default/Top Sites-journal
+    browser-profile/Default/Web Applications/
+    browser-profile/Default/Web Applications/Manifest Resources/
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons/128.png
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons/192.png
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons/256.png
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons/32.png
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons/48.png
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons/64.png
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons/96.png
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons Maskable/
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons Monochrome/
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons/128.png
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons/192.png
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons/256.png
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons/32.png
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons/48.png
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons/64.png
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons/96.png
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons Maskable/
+    browser-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons Monochrome/
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons/128.png
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons/192.png
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons/256.png
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons/32.png
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons/48.png
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons/64.png
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons/96.png
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons Maskable/
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons Monochrome/
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons/128.png
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons/192.png
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons/256.png
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons/32.png
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons/48.png
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons/64.png
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons/96.png
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons Maskable/
+    browser-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons Monochrome/
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons/128.png
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons/192.png
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons/256.png
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons/32.png
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons/48.png
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons/64.png
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons/96.png
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons Maskable/
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons Monochrome/
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons/128.png
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons/192.png
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons/256.png
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons/32.png
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons/48.png
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons/64.png
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons/96.png
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons Maskable/
+    browser-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons Monochrome/
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons/128.png
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons/192.png
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons/256.png
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons/32.png
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons/48.png
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons/64.png
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons/96.png
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons Maskable/
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons Monochrome/
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons/128.png
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons/192.png
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons/256.png
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons/32.png
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons/48.png
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons/64.png
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons/96.png
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons Maskable/
+    browser-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons Monochrome/
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons/128.png
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons/192.png
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons/256.png
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons/32.png
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons/48.png
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons/64.png
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons/96.png
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons Maskable/
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons Monochrome/
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons/128.png
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons/192.png
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons/256.png
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons/32.png
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons/48.png
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons/64.png
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons/96.png
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons Maskable/
+    browser-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons Monochrome/
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons/128.png
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons/192.png
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons/256.png
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons/32.png
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons/48.png
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons/64.png
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons/96.png
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons Maskable/
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons Monochrome/
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons/128.png
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons/192.png
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons/256.png
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons/32.png
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons/48.png
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons/64.png
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons/96.png
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons Maskable/
+    browser-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons Monochrome/
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons/128.png
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons/192.png
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons/256.png
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons/32.png
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons/48.png
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons/64.png
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons/96.png
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons Maskable/
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons Monochrome/
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons/
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons/128.png
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons/192.png
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons/256.png
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons/32.png
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons/48.png
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons/64.png
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons/96.png
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons Maskable/
+    browser-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons Monochrome/
+    browser-profile/Default/Web Applications/Temp/
+    browser-profile/Default/Web Data
+    browser-profile/Default/Web Data-journal
+    browser-profile/Default/WebStorage/
+    browser-profile/Default/WebStorage/QuotaManager
+    browser-profile/Default/WebStorage/QuotaManager-journal
+    browser-profile/extensions_crx_cache/
+    browser-profile/extensions_crx_cache/metadata.json
+    browser-profile/FileTypePolicies/
+    browser-profile/GPUPersistentCache/
+    browser-profile/GPUPersistentCache/DawnGraphiteCache/
+    browser-profile/GPUPersistentCache/DawnGraphiteCache/IJJICRHIKXILGDQE2YZMDJ6ISY4OJJCG/
+    browser-profile/GPUPersistentCache/DawnGraphiteCache/IJJICRHIKXILGDQE2YZMDJ6ISY4OJJCG/cache.db
+    browser-profile/GPUPersistentCache/DawnGraphiteCache/IJJICRHIKXILGDQE2YZMDJ6ISY4OJJCG/cache.db-wal
+    browser-profile/hyphen-data/
+    browser-profile/Last Browser
+    browser-profile/Last Version
+    browser-profile/Local State
+    browser-profile/MEIPreload/
+    browser-profile/OnDeviceHeadSuggestModel/
+    browser-profile/OptGuidePredictionModels/
+    browser-profile/OptGuidePredictionModels/GeolocationPermissions/
+    browser-profile/OptGuidePredictionModels/GeolocationPermissions/2026.12.2.1601/
+    browser-profile/OptGuidePredictionModels/GeolocationPermissions/2026.12.2.1601/manifest.json
+    browser-profile/OptGuidePredictionModels/GeolocationPermissions/2026.12.2.1601/model-info.pb
+    browser-profile/OptGuidePredictionModels/GeolocationPermissions/2026.12.2.1601/model.tflite
+    browser-profile/OptGuidePredictionModels/GeolocationPermissions/2026.12.2.1601/model_info.pb.txt
+    browser-profile/OptGuidePredictionModels/GeolocationPermissions/2026.12.2.1601/_metadata/
+    browser-profile/OptGuidePredictionModels/GeolocationPermissions/2026.12.2.1601/_metadata/verified_contents.json
+    browser-profile/OptimizationGuideModelsManifest/
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/laya_solution_config.binarypb
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/manifest.binarypb
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/manifest.json
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/prompt_gemma4_12b_solution_config.binarypb
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/prompt_gemma4_4b_solution_config.binarypb
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/prompt_gemma4_solution_config.binarypb
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/prompt_solution_config.binarypb
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/proofreader_small_expert_model_solution_config.binarypb
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/scam_detection_solution_config.binarypb
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/speech_recognition_small_expert_model_solution_config.binarypb
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/summarizer_gemma4_12b_solution_config.binarypb
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/summarizer_gemma4_4b_solution_config.binarypb
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/summarizer_gemma4_solution_config.binarypb
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/summarizer_nano_v3_solution_config.binarypb
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/summarizer_small_expert_model_solution_config.binarypb
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/writing_assistance_gemma4_12b_solution_config.binarypb
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/writing_assistance_gemma4_4b_solution_config.binarypb
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/writing_assistance_gemma4_solution_config.binarypb
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/writing_assistance_solution_config.binarypb
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/_metadata/
+    browser-profile/OptimizationGuideModelsManifest/1.20261108.2/_metadata/verified_contents.json
+    browser-profile/OptimizationHints/
+    browser-profile/optimization_guide_model_store/
+    browser-profile/optimization_guide_model_store/2/
+    browser-profile/optimization_guide_model_store/2/63922A0C010C80A5/
+    browser-profile/optimization_guide_model_store/2/63922A0C010C80A5/2DB133D6FFD086A1/
+    browser-profile/optimization_guide_model_store/2/63922A0C010C80A5/2DB133D6FFD086A1/model-info.pb
+    browser-profile/optimization_guide_model_store/2/63922A0C010C80A5/2DB133D6FFD086A1/model.tflite
+    browser-profile/optimization_guide_model_store/25/
+    browser-profile/optimization_guide_model_store/25/63922A0C010C80A5/
+    browser-profile/optimization_guide_model_store/25/63922A0C010C80A5/2056CB084260D273/
+    browser-profile/optimization_guide_model_store/25/63922A0C010C80A5/2056CB084260D273/model-info.pb
+    browser-profile/optimization_guide_model_store/25/63922A0C010C80A5/2056CB084260D273/model.tflite
+    browser-profile/optimization_guide_model_store/25/63922A0C010C80A5/2056CB084260D273/visual_model_desktop.tflite
+    browser-profile/optimization_guide_model_store/26/
+    browser-profile/optimization_guide_model_store/26/63922A0C010C80A5/
+    browser-profile/optimization_guide_model_store/26/63922A0C010C80A5/994E29E16D746B94/
+    browser-profile/optimization_guide_model_store/26/63922A0C010C80A5/994E29E16D746B94/model-info.pb
+    browser-profile/optimization_guide_model_store/26/63922A0C010C80A5/994E29E16D746B94/model.tflite
+    browser-profile/optimization_guide_model_store/43/
+    browser-profile/optimization_guide_model_store/43/63922A0C010C80A5/
+    browser-profile/optimization_guide_model_store/43/63922A0C010C80A5/B5F09DB9AEB68EE1/
+    browser-profile/optimization_guide_model_store/43/63922A0C010C80A5/B5F09DB9AEB68EE1/model-info.pb
+    browser-profile/optimization_guide_model_store/43/63922A0C010C80A5/B5F09DB9AEB68EE1/model.tflite
+    browser-profile/optimization_guide_model_store/43/63922A0C010C80A5/B5F09DB9AEB68EE1/sentencepiece.model
+    browser-profile/optimization_guide_model_store/45/
+    browser-profile/optimization_guide_model_store/45/63922A0C010C80A5/
+    browser-profile/optimization_guide_model_store/45/63922A0C010C80A5/C2651C9906DAFE56/
+    browser-profile/optimization_guide_model_store/45/63922A0C010C80A5/C2651C9906DAFE56/model-info.pb
+    browser-profile/optimization_guide_model_store/45/63922A0C010C80A5/C2651C9906DAFE56/model.tflite
+    browser-profile/optimization_guide_model_store/52/
+    browser-profile/optimization_guide_model_store/52/63922A0C010C80A5/
+    browser-profile/optimization_guide_model_store/52/63922A0C010C80A5/59D3A4D467CDE4DF/
+    browser-profile/optimization_guide_model_store/52/63922A0C010C80A5/59D3A4D467CDE4DF/model-info.pb
+    browser-profile/optimization_guide_model_store/52/63922A0C010C80A5/59D3A4D467CDE4DF/model.tflite
+    browser-profile/optimization_guide_model_store/58/
+    browser-profile/optimization_guide_model_store/58/63922A0C010C80A5/
+    browser-profile/optimization_guide_model_store/58/63922A0C010C80A5/63A91C3FA06CE574/
+    browser-profile/optimization_guide_model_store/58/63922A0C010C80A5/63A91C3FA06CE574/model-info.pb
+    browser-profile/optimization_guide_model_store/58/63922A0C010C80A5/63A91C3FA06CE574/model.tflite
+    browser-profile/optimization_guide_model_store/9/
+    browser-profile/optimization_guide_model_store/9/63922A0C010C80A5/
+    browser-profile/optimization_guide_model_store/9/63922A0C010C80A5/293C6A6B29DB7E77/
+    browser-profile/optimization_guide_model_store/9/63922A0C010C80A5/293C6A6B29DB7E77/model-info.pb
+    browser-profile/optimization_guide_model_store/9/63922A0C010C80A5/293C6A6B29DB7E77/model.tflite
+    browser-profile/OriginTrials/
+    browser-profile/PKIMetadata/
+    browser-profile/PlatformRuntime/
+    browser-profile/PlatformRuntime/2026.11.30.0/
+    browser-profile/PlatformRuntime/2026.11.30.0/manifest.json
+    browser-profile/PlatformRuntime/2026.11.30.0/_metadata/
+    browser-profile/PlatformRuntime/2026.11.30.0/_metadata/verified_contents.json
+    browser-profile/PrivacySandboxAttestationsPreloaded/
+    browser-profile/PrivacySandboxAttestationsPreloaded/2025.6.16.0/
+    browser-profile/PrivacySandboxAttestationsPreloaded/2025.6.16.0/manifest.json
+    browser-profile/PrivacySandboxAttestationsPreloaded/2025.6.16.0/privacy-sandbox-attestations.dat
+    browser-profile/PrivacySandboxAttestationsPreloaded/2025.6.16.0/_metadata/
+    browser-profile/PrivacySandboxAttestationsPreloaded/2025.6.16.0/_metadata/verified_contents.json
+    browser-profile/RecoveryImproved/
+    browser-profile/Safe Browsing/
+    browser-profile/SafetyTips/
+    browser-profile/segmentation_platform/
+    browser-profile/segmentation_platform/ukm_db
+    browser-profile/segmentation_platform/ukm_db-wal
+    browser-profile/ShaderCache/
+    browser-profile/ShaderCache/data_0
+    browser-profile/ShaderCache/data_1
+    browser-profile/ShaderCache/data_2
+    browser-profile/ShaderCache/data_3
+    browser-profile/ShaderCache/index
+    browser-profile/SSLErrorAssistant/
+    browser-profile/Subresource Filter/
+    browser-profile/Subresource Filter/Unindexed Rules/
+    browser-profile/TrustTokenKeyCommitments/
+    browser-profile/Variations
+    browser-profile/VariationsSafeSeedV2
+    browser-profile/VariationsSeedV2
+    browser-profile/WasmTtsEngine/
+    browser-profile/WidevineCdm/
+    browser-profile/ZxcvbnData/
+    config.json
+    index/
+    index/cdp-probe.db
+    staging/
+    web-cookie.txt
+    web-profile/
+    web-profile/ActorSafetyLists/
+    web-profile/AmountExtractionHeuristicRegexes/
+    web-profile/BrowserMetrics-spare.pma
+    web-profile/CaptchaProviders/
+    web-profile/CertificateRevocation/
+    web-profile/component_crx_cache/
+    web-profile/component_crx_cache/06755e4a1d4425e97d802e78ece2593b5609da78f3aae2cd524fb0fb6134407f
+    web-profile/component_crx_cache/758b6ce8a3abf6c767d8b7f98867a86d2c745265a2adf1d2f2766799b5f31511
+    web-profile/component_crx_cache/metadata.json
+    web-profile/Crashpad/
+    web-profile/Crashpad/attachments/
+    web-profile/Crashpad/metadata
+    web-profile/Crashpad/reports/
+    web-profile/Crashpad/settings.dat
+    web-profile/Crowd Deny/
+    web-profile/Default/
+    web-profile/Default/Account Web Data
+    web-profile/Default/Account Web Data-journal
+    web-profile/Default/Affiliation Database
+    web-profile/Default/Affiliation Database-journal
+    web-profile/Default/AutofillAiModelCache/
+    web-profile/Default/AutofillAiModelCache/LOCK
+    web-profile/Default/AutofillAiModelCache/LOG
+    web-profile/Default/AutofillAiModelCache/LOG.old
+    web-profile/Default/AutofillStrikeDatabase/
+    web-profile/Default/AutofillStrikeDatabase/LOCK
+    web-profile/Default/AutofillStrikeDatabase/LOG
+    web-profile/Default/AutofillStrikeDatabase/LOG.old
+    web-profile/Default/blob_storage/
+    web-profile/Default/blob_storage/530e4c77-7400-4729-b07f-32f9195b587b/
+    web-profile/Default/BookmarkMergedSurfaceOrdering
+    web-profile/Default/BudgetDatabase/
+    web-profile/Default/BudgetDatabase/LOCK
+    web-profile/Default/BudgetDatabase/LOG
+    web-profile/Default/BudgetDatabase/LOG.old
+    web-profile/Default/Cache/
+    web-profile/Default/Cache/Cache_Data/
+    web-profile/Default/Cache/Cache_Data/data_0
+    web-profile/Default/Cache/Cache_Data/data_1
+    web-profile/Default/Cache/Cache_Data/data_2
+    web-profile/Default/Cache/Cache_Data/data_3
+    web-profile/Default/Cache/Cache_Data/f_000001
+    web-profile/Default/Cache/Cache_Data/f_000002
+    web-profile/Default/Cache/Cache_Data/f_000003
+    web-profile/Default/Cache/Cache_Data/f_000004
+    web-profile/Default/Cache/Cache_Data/f_000005
+    web-profile/Default/Cache/Cache_Data/f_000006
+    web-profile/Default/Cache/Cache_Data/f_000007
+    web-profile/Default/Cache/Cache_Data/f_000008
+    web-profile/Default/Cache/Cache_Data/f_000009
+    web-profile/Default/Cache/Cache_Data/f_00000a
+    web-profile/Default/Cache/Cache_Data/f_00000b
+    web-profile/Default/Cache/Cache_Data/f_00000c
+    web-profile/Default/Cache/Cache_Data/f_00000d
+    web-profile/Default/Cache/Cache_Data/f_00000e
+    web-profile/Default/Cache/Cache_Data/f_00000f
+    web-profile/Default/Cache/Cache_Data/f_000010
+    web-profile/Default/Cache/Cache_Data/f_000011
+    web-profile/Default/Cache/Cache_Data/f_000012
+    web-profile/Default/Cache/Cache_Data/f_000013
+    web-profile/Default/Cache/Cache_Data/f_000014
+    web-profile/Default/Cache/Cache_Data/f_000015
+    web-profile/Default/Cache/Cache_Data/f_000017
+    web-profile/Default/Cache/Cache_Data/f_000018
+    web-profile/Default/Cache/Cache_Data/f_000019
+    web-profile/Default/Cache/Cache_Data/f_00001a
+    web-profile/Default/Cache/Cache_Data/f_00001b
+    web-profile/Default/Cache/Cache_Data/f_00001c
+    web-profile/Default/Cache/Cache_Data/f_00001d
+    web-profile/Default/Cache/Cache_Data/f_00001e
+    web-profile/Default/Cache/Cache_Data/f_00001f
+    web-profile/Default/Cache/Cache_Data/f_000020
+    web-profile/Default/Cache/Cache_Data/f_000022
+    web-profile/Default/Cache/Cache_Data/f_000023
+    web-profile/Default/Cache/Cache_Data/f_000024
+    web-profile/Default/Cache/Cache_Data/f_000025
+    web-profile/Default/Cache/Cache_Data/f_000027
+    web-profile/Default/Cache/Cache_Data/f_000028
+    web-profile/Default/Cache/Cache_Data/f_000029
+    web-profile/Default/Cache/Cache_Data/f_00002a
+    web-profile/Default/Cache/Cache_Data/f_00002b
+    web-profile/Default/Cache/Cache_Data/f_00002c
+    web-profile/Default/Cache/Cache_Data/f_00002d
+    web-profile/Default/Cache/Cache_Data/f_00002e
+    web-profile/Default/Cache/Cache_Data/f_00002f
+    web-profile/Default/Cache/Cache_Data/f_000030
+    web-profile/Default/Cache/Cache_Data/f_000031
+    web-profile/Default/Cache/Cache_Data/f_000032
+    web-profile/Default/Cache/Cache_Data/index
+    web-profile/Default/Cache/No_Vary_Search/
+    web-profile/Default/Cache/No_Vary_Search/journal.baj
+    web-profile/Default/Cache/No_Vary_Search/snapshot.baf
+    web-profile/Default/chrome_cart_db/
+    web-profile/Default/chrome_cart_db/LOCK
+    web-profile/Default/chrome_cart_db/LOG
+    web-profile/Default/chrome_cart_db/LOG.old
+    web-profile/Default/ClientCertificates/
+    web-profile/Default/ClientCertificates/LOCK
+    web-profile/Default/ClientCertificates/LOG
+    web-profile/Default/ClientCertificates/LOG.old
+    web-profile/Default/Code Cache/
+    web-profile/Default/Code Cache/js/
+    web-profile/Default/Code Cache/js/07690e62872ecaf5_0
+    web-profile/Default/Code Cache/js/078ef5ee5613d76a_0
+    web-profile/Default/Code Cache/js/0dd84dad7fc556d7_0
+    web-profile/Default/Code Cache/js/0de2786afccfaea4_0
+    web-profile/Default/Code Cache/js/0f4d0efb5a65c57d_0
+    web-profile/Default/Code Cache/js/0fceddcdbeedf13f_0
+    web-profile/Default/Code Cache/js/10593f221854e568_0
+    web-profile/Default/Code Cache/js/1179c1f19d9a9455_0
+    web-profile/Default/Code Cache/js/13a9e663cd197227_0
+    web-profile/Default/Code Cache/js/1691df0eb13d9ff2_0
+    web-profile/Default/Code Cache/js/18457b13110e8fe9_0
+    web-profile/Default/Code Cache/js/1e0ad9f573ce0862_0
+    web-profile/Default/Code Cache/js/1ed0411db85945dc_0
+    web-profile/Default/Code Cache/js/287fd3830ccb69eb_0
+    web-profile/Default/Code Cache/js/2a5b286286697cbc_0
+    web-profile/Default/Code Cache/js/312441be5f540016_0
+    web-profile/Default/Code Cache/js/32a42f1beeda0f24_0
+    web-profile/Default/Code Cache/js/32fa0f7b08154311_0
+    web-profile/Default/Code Cache/js/37fd77eef046f9ec_0
+    web-profile/Default/Code Cache/js/3ab2bda330f77356_0
+    web-profile/Default/Code Cache/js/3c35bbf06f09b314_0
+    web-profile/Default/Code Cache/js/445f7eb81c60bcf0_0
+    web-profile/Default/Code Cache/js/4c02b4c672ec489f_0
+    web-profile/Default/Code Cache/js/4ea486b6e956e750_0
+    web-profile/Default/Code Cache/js/514d4471ba4a9466_0
+    web-profile/Default/Code Cache/js/5643c41e20e8c782_0
+    web-profile/Default/Code Cache/js/57aa3d21a5b5862b_0
+    web-profile/Default/Code Cache/js/583190921ddab42e_0
+    web-profile/Default/Code Cache/js/5ed21fea158c26af_0
+    web-profile/Default/Code Cache/js/62d0c0ff7696634c_0
+    web-profile/Default/Code Cache/js/62eecff91120e8a4_0
+    web-profile/Default/Code Cache/js/66bce50e147d74e6_0
+    web-profile/Default/Code Cache/js/6715fc9c053ccbc5_0
+    web-profile/Default/Code Cache/js/6ae5ecf3dcf437cc_0
+    web-profile/Default/Code Cache/js/6c301b9a618c6a90_0
+    web-profile/Default/Code Cache/js/6dcf403cc145ad8a_0
+    web-profile/Default/Code Cache/js/6e97412ef67e01c0_0
+    web-profile/Default/Code Cache/js/6f2cd730b3291218_0
+    web-profile/Default/Code Cache/js/7452d89a07a276a4_0
+    web-profile/Default/Code Cache/js/74ec336d7a538d4b_0
+    web-profile/Default/Code Cache/js/7a9ceaebfbf8fcb3_0
+    web-profile/Default/Code Cache/js/7e7988785aa770a7_0
+    web-profile/Default/Code Cache/js/87cfd1872258a0e8_0
+    web-profile/Default/Code Cache/js/8f87f652f0eb0865_0
+    web-profile/Default/Code Cache/js/9432085422b87133_0
+    web-profile/Default/Code Cache/js/945be9e310abb3d9_0
+    web-profile/Default/Code Cache/js/95c2e79ae6157d6a_0
+    web-profile/Default/Code Cache/js/9b38220725377ac3_0
+    web-profile/Default/Code Cache/js/9c28fd4c0e9f0657_0
+    web-profile/Default/Code Cache/js/9cded65e792dd94e_0
+    web-profile/Default/Code Cache/js/9ff41c5c4baba654_0
+    web-profile/Default/Code Cache/js/a358798df5fe4dac_0
+    web-profile/Default/Code Cache/js/a5c8a57598c6906f_0
+    web-profile/Default/Code Cache/js/b1b60863f2258502_0
+    web-profile/Default/Code Cache/js/b5efd0454a52a2a5_0
+    web-profile/Default/Code Cache/js/bfdeb6dffaa94263_0
+    web-profile/Default/Code Cache/js/c085172b6c2f353f_0
+    web-profile/Default/Code Cache/js/c1a323faf94d8703_0
+    web-profile/Default/Code Cache/js/c5f4130ca240ad25_0
+    web-profile/Default/Code Cache/js/c62addcabee5b4bb_0
+    web-profile/Default/Code Cache/js/c84d73d9ef313b48_0
+    web-profile/Default/Code Cache/js/ca6a811b709557e4_0
+    web-profile/Default/Code Cache/js/ca9b6646cf1ae4e6_0
+    web-profile/Default/Code Cache/js/cebff558e8c97913_0
+    web-profile/Default/Code Cache/js/d87a5358eac4ec0d_0
+    web-profile/Default/Code Cache/js/dc29403b93da5525_0
+    web-profile/Default/Code Cache/js/dfbf628a4f705007_0
+    web-profile/Default/Code Cache/js/e3745a13d6d22d8f_0
+    web-profile/Default/Code Cache/js/e41cdc74288e2111_0
+    web-profile/Default/Code Cache/js/e49c32ecb922a2ca_0
+    web-profile/Default/Code Cache/js/e59fa9d80907ad1a_0
+    web-profile/Default/Code Cache/js/e7bfefc6ae7202e5_0
+    web-profile/Default/Code Cache/js/e84a5a8168e04553_0
+    web-profile/Default/Code Cache/js/e9141a974785a382_0
+    web-profile/Default/Code Cache/js/ea114fb984955fb0_0
+    web-profile/Default/Code Cache/js/f01f929b7e6d7df4_0
+    web-profile/Default/Code Cache/js/f0a5ecff02439483_0
+    web-profile/Default/Code Cache/js/f507d6d9bf45ee79_0
+    web-profile/Default/Code Cache/js/f7798a8147fce6e7_0
+    web-profile/Default/Code Cache/js/f7eb63fef746f0e1_0
+    web-profile/Default/Code Cache/js/f9b2b87950ee6093_0
+    web-profile/Default/Code Cache/js/fc03143dfb129e78_0
+    web-profile/Default/Code Cache/js/index
+    web-profile/Default/Code Cache/js/index-dir/
+    web-profile/Default/Code Cache/js/index-dir/the-real-index
+    web-profile/Default/Code Cache/wasm/
+    web-profile/Default/Code Cache/wasm/index
+    web-profile/Default/Code Cache/wasm/index-dir/
+    web-profile/Default/Code Cache/wasm/index-dir/the-real-index
+    web-profile/Default/Collaboration/
+    web-profile/Default/Collaboration/MessageDB
+    web-profile/Default/Collaboration/MessageDB-journal
+    web-profile/Default/commerce_subscription_db/
+    web-profile/Default/commerce_subscription_db/LOCK
+    web-profile/Default/commerce_subscription_db/LOG
+    web-profile/Default/commerce_subscription_db/LOG.old
+    web-profile/Default/DataSharing/
+    web-profile/Default/DataSharing/DataSharingDB
+    web-profile/Default/DataSharing/DataSharingDB-journal
+    web-profile/Default/DawnGraphiteCache/
+    web-profile/Default/DawnGraphiteCache/data_0
+    web-profile/Default/DawnGraphiteCache/data_1
+    web-profile/Default/DawnGraphiteCache/data_2
+    web-profile/Default/DawnGraphiteCache/data_3
+    web-profile/Default/DawnGraphiteCache/index
+    web-profile/Default/DawnWebGPUCache/
+    web-profile/Default/DawnWebGPUCache/data_0
+    web-profile/Default/DawnWebGPUCache/data_1
+    web-profile/Default/DawnWebGPUCache/data_2
+    web-profile/Default/DawnWebGPUCache/data_3
+    web-profile/Default/DawnWebGPUCache/index
+    web-profile/Default/declarative_performance_observer.db
+    web-profile/Default/declarative_performance_observer.db-journal
+    web-profile/Default/DIPS
+    web-profile/Default/DIPS-wal
+    web-profile/Default/discounts_db/
+    web-profile/Default/discounts_db/LOCK
+    web-profile/Default/discounts_db/LOG
+    web-profile/Default/discounts_db/LOG.old
+    web-profile/Default/discount_infos_db/
+    web-profile/Default/discount_infos_db/LOCK
+    web-profile/Default/discount_infos_db/LOG
+    web-profile/Default/discount_infos_db/LOG.old
+    web-profile/Default/Download Service/
+    web-profile/Default/Download Service/EntryDB/
+    web-profile/Default/Download Service/EntryDB/LOCK
+    web-profile/Default/Download Service/EntryDB/LOG
+    web-profile/Default/Download Service/EntryDB/LOG.old
+    web-profile/Default/Download Service/Files/
+    web-profile/Default/Extension Rules/
+    web-profile/Default/Extension Rules/000003.log
+    web-profile/Default/Extension Rules/CURRENT
+    web-profile/Default/Extension Rules/LOCK
+    web-profile/Default/Extension Rules/LOG
+    web-profile/Default/Extension Rules/MANIFEST-000001
+    web-profile/Default/Extension Scripts/
+    web-profile/Default/Extension Scripts/000003.log
+    web-profile/Default/Extension Scripts/CURRENT
+    web-profile/Default/Extension Scripts/LOCK
+    web-profile/Default/Extension Scripts/LOG
+    web-profile/Default/Extension Scripts/MANIFEST-000001
+    web-profile/Default/Extension State/
+    web-profile/Default/Extension State/000003.log
+    web-profile/Default/Extension State/CURRENT
+    web-profile/Default/Extension State/LOCK
+    web-profile/Default/Extension State/LOG
+    web-profile/Default/Extension State/LOG.old
+    web-profile/Default/Extension State/MANIFEST-000001
+    web-profile/Default/Extensions/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/craw_background.js
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/craw_window.js
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/css/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/css/craw_window.css
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/html/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/html/craw_window.html
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/images/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/images/flapper.gif
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/images/icon_128.png
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/images/icon_16.png
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/images/topbar_floating_button.png
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/images/topbar_floating_button_close.png
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/images/topbar_floating_button_hover.png
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/images/topbar_floating_button_maximize.png
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/images/topbar_floating_button_pressed.png
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/manifest.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/bg/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/bg/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ca/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ca/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/cs/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/cs/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/da/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/da/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/de/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/de/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/el/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/el/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/en/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/en/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/en_GB/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/en_GB/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/es/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/es/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/es_419/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/es_419/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/et/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/et/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/fi/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/fi/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/fil/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/fil/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/fr/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/fr/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/hi/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/hi/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/hr/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/hr/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/hu/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/hu/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/id/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/id/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/it/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/it/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ja/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ja/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ko/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ko/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/lt/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/lt/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/lv/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/lv/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/nb/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/nb/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/nl/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/nl/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/pl/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/pl/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/pt_BR/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/pt_BR/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/pt_PT/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/pt_PT/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ro/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ro/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ru/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/ru/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/sk/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/sk/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/sl/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/sl/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/sr/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/sr/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/sv/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/sv/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/th/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/th/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/tr/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/tr/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/uk/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/uk/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/vi/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/vi/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/zh_CN/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/zh_CN/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/zh_TW/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/zh_TW/messages.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_metadata/
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_metadata/computed_hashes.json
+    web-profile/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_metadata/verified_contents.json
+    web-profile/Default/Favicons
+    web-profile/Default/Favicons-journal
+    web-profile/Default/Feature Engagement Tracker/
+    web-profile/Default/Feature Engagement Tracker/AvailabilityDB/
+    web-profile/Default/Feature Engagement Tracker/AvailabilityDB/LOCK
+    web-profile/Default/Feature Engagement Tracker/AvailabilityDB/LOG
+    web-profile/Default/Feature Engagement Tracker/AvailabilityDB/LOG.old
+    web-profile/Default/Feature Engagement Tracker/EventDB/
+    web-profile/Default/Feature Engagement Tracker/EventDB/LOCK
+    web-profile/Default/Feature Engagement Tracker/EventDB/LOG
+    web-profile/Default/Feature Engagement Tracker/EventDB/LOG.old
+    web-profile/Default/GCM Store/
+    web-profile/Default/GCM Store/Encryption/
+    web-profile/Default/GCM Store/Encryption/000003.log
+    web-profile/Default/GCM Store/Encryption/CURRENT
+    web-profile/Default/GCM Store/Encryption/LOCK
+    web-profile/Default/GCM Store/Encryption/LOG
+    web-profile/Default/GCM Store/Encryption/LOG.old
+    web-profile/Default/GCM Store/Encryption/MANIFEST-000001
+    web-profile/Default/GPUCache/
+    web-profile/Default/GPUCache/data_0
+    web-profile/Default/GPUCache/data_1
+    web-profile/Default/GPUCache/data_2
+    web-profile/Default/GPUCache/data_3
+    web-profile/Default/GPUCache/index
+    web-profile/Default/heavy_ad_intervention_opt_out.db
+    web-profile/Default/heavy_ad_intervention_opt_out.db-journal
+    web-profile/Default/History
+    web-profile/Default/History-journal
+    web-profile/Default/IndexedDB/
+    web-profile/Default/IndexedDB/https_uop.quark.cn_0.indexeddb.leveldb/
+    web-profile/Default/IndexedDB/https_uop.quark.cn_0.indexeddb.leveldb/000004.log
+    web-profile/Default/IndexedDB/https_uop.quark.cn_0.indexeddb.leveldb/000005.ldb
+    web-profile/Default/IndexedDB/https_uop.quark.cn_0.indexeddb.leveldb/CURRENT
+    web-profile/Default/IndexedDB/https_uop.quark.cn_0.indexeddb.leveldb/LOCK
+    web-profile/Default/IndexedDB/https_uop.quark.cn_0.indexeddb.leveldb/LOG
+    web-profile/Default/IndexedDB/https_uop.quark.cn_0.indexeddb.leveldb/MANIFEST-000001
+    web-profile/Default/JumpListIconsMostVisited/
+    web-profile/Default/JumpListIconsMostVisited/91e0d4c5-89a0-4321-b3ce-7a308541c7d8.tmp
+    web-profile/Default/JumpListIconsMostVisited/cccecaf2-25bb-48d4-a5fe-4171a08fc478.tmp
+    web-profile/Default/JumpListIconsRecentClosed/
+    web-profile/Default/JumpListIconsRecentClosed/6a5d9037-4133-452d-80a0-456b9b0a2e52.tmp
+    web-profile/Default/JumpListIconsRecentClosed/8e7b4ebb-97f8-4d5c-a789-aba2a4c78881.tmp
+    web-profile/Default/Local Storage/
+    web-profile/Default/Local Storage/leveldb/
+    web-profile/Default/Local Storage/leveldb/000005.ldb
+    web-profile/Default/Local Storage/leveldb/000015.log
+    web-profile/Default/Local Storage/leveldb/000017.ldb
+    web-profile/Default/Local Storage/leveldb/CURRENT
+    web-profile/Default/Local Storage/leveldb/LOCK
+    web-profile/Default/Local Storage/leveldb/LOG
+    web-profile/Default/Local Storage/leveldb/LOG.old
+    web-profile/Default/Local Storage/leveldb/MANIFEST-000001
+    web-profile/Default/LOCK
+    web-profile/Default/LOG
+    web-profile/Default/LOG.old
+    web-profile/Default/Login Data
+    web-profile/Default/Login Data For Account
+    web-profile/Default/Login Data For Account-journal
+    web-profile/Default/Login Data-journal
+    web-profile/Default/MediaDeviceSalts
+    web-profile/Default/MediaDeviceSalts-journal
+    web-profile/Default/Network/
+    web-profile/Default/Network/Cookies
+    web-profile/Default/Network/Cookies-journal
+    web-profile/Default/Network/Device Bound Sessions
+    web-profile/Default/Network/Device Bound Sessions-journal
+    web-profile/Default/Network/Network Persistent State
+    web-profile/Default/Network/NetworkDataMigrated
+    web-profile/Default/Network/Reporting and NEL
+    web-profile/Default/Network/Reporting and NEL-journal
+    web-profile/Default/Network/TransportSecurity
+    web-profile/Default/Network/Trust Tokens
+    web-profile/Default/Network/Trust Tokens-journal
+    web-profile/Default/Network Action Predictor
+    web-profile/Default/Network Action Predictor-journal
+    web-profile/Default/optimization_guide_hint_cache_store/
+    web-profile/Default/optimization_guide_hint_cache_store/LOCK
+    web-profile/Default/optimization_guide_hint_cache_store/LOG
+    web-profile/Default/optimization_guide_hint_cache_store/LOG.old
+    web-profile/Default/parcel_tracking_db/
+    web-profile/Default/parcel_tracking_db/LOCK
+    web-profile/Default/parcel_tracking_db/LOG
+    web-profile/Default/parcel_tracking_db/LOG.old
+    web-profile/Default/PersistentOriginTrials/
+    web-profile/Default/PersistentOriginTrials/LOCK
+    web-profile/Default/PersistentOriginTrials/LOG
+    web-profile/Default/PersistentOriginTrials/LOG.old
+    web-profile/Default/Preferences
+    web-profile/Default/PreferredApps
+    web-profile/Default/README
+    web-profile/Default/Safe Browsing Network/
+    web-profile/Default/Safe Browsing Network/NetworkDataMigrated
+    web-profile/Default/Secure Preferences
+    web-profile/Default/Segmentation Platform/
+    web-profile/Default/Segmentation Platform/SegmentInfoDB/
+    web-profile/Default/Segmentation Platform/SegmentInfoDB/LOCK
+    web-profile/Default/Segmentation Platform/SegmentInfoDB/LOG
+    web-profile/Default/Segmentation Platform/SegmentInfoDB/LOG.old
+    web-profile/Default/Segmentation Platform/SignalDB/
+    web-profile/Default/Segmentation Platform/SignalDB/LOCK
+    web-profile/Default/Segmentation Platform/SignalDB/LOG
+    web-profile/Default/Segmentation Platform/SignalDB/LOG.old
+    web-profile/Default/Segmentation Platform/SignalStorageConfigDB/
+    web-profile/Default/Segmentation Platform/SignalStorageConfigDB/LOCK
+    web-profile/Default/Segmentation Platform/SignalStorageConfigDB/LOG
+    web-profile/Default/Segmentation Platform/SignalStorageConfigDB/LOG.old
+    web-profile/Default/ServerCertificate
+    web-profile/Default/ServerCertificate-journal
+    web-profile/Default/Service Worker/
+    web-profile/Default/Service Worker/Database/
+    web-profile/Default/Service Worker/Database/000003.log
+    web-profile/Default/Service Worker/Database/CURRENT
+    web-profile/Default/Service Worker/Database/LOCK
+    web-profile/Default/Service Worker/Database/LOG
+    web-profile/Default/Service Worker/Database/LOG.old
+    web-profile/Default/Service Worker/Database/MANIFEST-000001
+    web-profile/Default/Service Worker/ScriptCache/
+    web-profile/Default/Service Worker/ScriptCache/2cc80dabc69f58b6_0
+    web-profile/Default/Service Worker/ScriptCache/2cc80dabc69f58b6_1
+    web-profile/Default/Service Worker/ScriptCache/4cb013792b196a35_0
+    web-profile/Default/Service Worker/ScriptCache/ba23d8ecda68de77_0
+    web-profile/Default/Service Worker/ScriptCache/ba23d8ecda68de77_1
+    web-profile/Default/Service Worker/ScriptCache/f1cdccba37924bda_0
+    web-profile/Default/Service Worker/ScriptCache/index
+    web-profile/Default/Service Worker/ScriptCache/index-dir/
+    web-profile/Default/Service Worker/ScriptCache/index-dir/the-real-index
+    web-profile/Default/Session Storage/
+    web-profile/Default/Session Storage/000003.log
+    web-profile/Default/Session Storage/CURRENT
+    web-profile/Default/Session Storage/LOCK
+    web-profile/Default/Session Storage/LOG
+    web-profile/Default/Session Storage/LOG.old
+    web-profile/Default/Session Storage/MANIFEST-000001
+    web-profile/Default/Sessions/
+    web-profile/Default/Sessions/Session_13440826586621361
+    web-profile/Default/Sessions/Session_13440830043940241
+    web-profile/Default/Sessions/Session_13440833194967276
+    web-profile/Default/Sessions/Tabs_13440826586755534
+    web-profile/Default/Sessions/Tabs_13440830044162452
+    web-profile/Default/Sessions_Encrypted/
+    web-profile/Default/Sessions_Encrypted/Session_13440826586630785
+    web-profile/Default/Sessions_Encrypted/Session_13440830043942617
+    web-profile/Default/Sessions_Encrypted/Session_13440833194996533
+    web-profile/Default/Sessions_Encrypted/Tabs_13440826586756482
+    web-profile/Default/Sessions_Encrypted/Tabs_13440830044163323
+    web-profile/Default/Shared Dictionary/
+    web-profile/Default/Shared Dictionary/cache/
+    web-profile/Default/Shared Dictionary/cache/index
+    web-profile/Default/Shared Dictionary/cache/index-dir/
+    web-profile/Default/Shared Dictionary/cache/index-dir/the-real-index
+    web-profile/Default/Shared Dictionary/db
+    web-profile/Default/Shared Dictionary/db-journal
+    web-profile/Default/shared_proto_db/
+    web-profile/Default/shared_proto_db/000003.log
+    web-profile/Default/shared_proto_db/CURRENT
+    web-profile/Default/shared_proto_db/LOCK
+    web-profile/Default/shared_proto_db/LOG
+    web-profile/Default/shared_proto_db/LOG.old
+    web-profile/Default/shared_proto_db/MANIFEST-000001
+    web-profile/Default/shared_proto_db/metadata/
+    web-profile/Default/shared_proto_db/metadata/000003.log
+    web-profile/Default/shared_proto_db/metadata/CURRENT
+    web-profile/Default/shared_proto_db/metadata/LOCK
+    web-profile/Default/shared_proto_db/metadata/LOG
+    web-profile/Default/shared_proto_db/metadata/LOG.old
+    web-profile/Default/shared_proto_db/metadata/MANIFEST-000001
+    web-profile/Default/Shortcuts
+    web-profile/Default/Shortcuts-journal
+    web-profile/Default/Site Characteristics Database/
+    web-profile/Default/Site Characteristics Database/000003.log
+    web-profile/Default/Site Characteristics Database/CURRENT
+    web-profile/Default/Site Characteristics Database/LOCK
+    web-profile/Default/Site Characteristics Database/LOG
+    web-profile/Default/Site Characteristics Database/LOG.old
+    web-profile/Default/Site Characteristics Database/MANIFEST-000001
+    web-profile/Default/Storage/
+    web-profile/Default/Storage/ext/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Cache/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Cache/Cache_Data/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Cache/No_Vary_Search/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/js/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/js/5dea14b9816ec6d9_0
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/js/index
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/js/index-dir/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/js/index-dir/the-real-index
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/wasm/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/wasm/index
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/wasm/index-dir/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Code Cache/wasm/index-dir/the-real-index
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnGraphiteCache/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnGraphiteCache/data_0
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnGraphiteCache/data_1
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnGraphiteCache/data_2
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnGraphiteCache/data_3
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnGraphiteCache/index
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnWebGPUCache/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnWebGPUCache/data_0
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnWebGPUCache/data_1
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnWebGPUCache/data_2
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnWebGPUCache/data_3
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/DawnWebGPUCache/index
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/declarative_performance_observer.db
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/declarative_performance_observer.db-journal
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/GPUCache/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/GPUCache/data_0
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/GPUCache/data_1
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/GPUCache/data_2
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/GPUCache/data_3
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/GPUCache/index
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Local Storage/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Local Storage/leveldb/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Local Storage/leveldb/000003.log
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Local Storage/leveldb/CURRENT
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Local Storage/leveldb/LOCK
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Local Storage/leveldb/LOG
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Local Storage/leveldb/MANIFEST-000001
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Network/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Network/Device Bound Sessions
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Network/Device Bound Sessions-journal
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Network/Network Persistent State
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Network/NetworkDataMigrated
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Network/Reporting and NEL
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Network/Reporting and NEL-journal
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Network/Trust Tokens
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Network/Trust Tokens-journal
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Session Storage/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Session Storage/000003.log
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Session Storage/CURRENT
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Session Storage/LOCK
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Session Storage/LOG
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Session Storage/MANIFEST-000001
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Shared Dictionary/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Shared Dictionary/cache/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Shared Dictionary/cache/index
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Shared Dictionary/cache/index-dir/
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Shared Dictionary/cache/index-dir/the-real-index
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Shared Dictionary/db
+    web-profile/Default/Storage/ext/nmmhkkegccagdldgiimedpiccmgmieda/def/Shared Dictionary/db-journal
+    web-profile/Default/Sync Data/
+    web-profile/Default/Sync Data/LevelDB/
+    web-profile/Default/Sync Data/LevelDB/000003.log
+    web-profile/Default/Sync Data/LevelDB/CURRENT
+    web-profile/Default/Sync Data/LevelDB/LOCK
+    web-profile/Default/Sync Data/LevelDB/LOG
+    web-profile/Default/Sync Data/LevelDB/LOG.old
+    web-profile/Default/Sync Data/LevelDB/MANIFEST-000001
+    web-profile/Default/Top Sites
+    web-profile/Default/Top Sites-journal
+    web-profile/Default/Web Applications/
+    web-profile/Default/Web Applications/Manifest Resources/
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons/
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons/128.png
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons/192.png
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons/256.png
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons/32.png
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons/48.png
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons/64.png
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons/96.png
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons Maskable/
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Icons Monochrome/
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons/
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons/128.png
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons/192.png
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons/256.png
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons/32.png
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons/48.png
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons/64.png
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons/96.png
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons Maskable/
+    web-profile/Default/Web Applications/Manifest Resources/aghbiahbpaijignceidepookljebhfak/Trusted Icons/Icons Monochrome/
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons/
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons/128.png
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons/192.png
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons/256.png
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons/32.png
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons/48.png
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons/64.png
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons/96.png
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons Maskable/
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Icons Monochrome/
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons/
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons/128.png
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons/192.png
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons/256.png
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons/32.png
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons/48.png
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons/64.png
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons/96.png
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons Maskable/
+    web-profile/Default/Web Applications/Manifest Resources/agimnkijcaahngcdmfeangaknmldooml/Trusted Icons/Icons Monochrome/
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons/
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons/128.png
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons/192.png
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons/256.png
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons/32.png
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons/48.png
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons/64.png
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons/96.png
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons Maskable/
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Icons Monochrome/
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons/
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons/128.png
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons/192.png
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons/256.png
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons/32.png
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons/48.png
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons/64.png
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons/96.png
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons Maskable/
+    web-profile/Default/Web Applications/Manifest Resources/fhihpiojkbmbpdjeoajapmgkhlnakfjf/Trusted Icons/Icons Monochrome/
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons/
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons/128.png
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons/192.png
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons/256.png
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons/32.png
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons/48.png
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons/64.png
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons/96.png
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons Maskable/
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Icons Monochrome/
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons/
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons/128.png
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons/192.png
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons/256.png
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons/32.png
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons/48.png
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons/64.png
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons/96.png
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons Maskable/
+    web-profile/Default/Web Applications/Manifest Resources/fmgjjmmmlfnkbppncabfkddbjimcfncm/Trusted Icons/Icons Monochrome/
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons/
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons/128.png
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons/192.png
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons/256.png
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons/32.png
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons/48.png
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons/64.png
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons/96.png
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons Maskable/
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Icons Monochrome/
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons/
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons/128.png
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons/192.png
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons/256.png
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons/32.png
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons/48.png
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons/64.png
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons/96.png
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons Maskable/
+    web-profile/Default/Web Applications/Manifest Resources/kefjledonklijopmnomlcbpllchaibag/Trusted Icons/Icons Monochrome/
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons/
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons/128.png
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons/192.png
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons/256.png
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons/32.png
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons/48.png
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons/64.png
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons/96.png
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons Maskable/
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Icons Monochrome/
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons/
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons/128.png
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons/192.png
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons/256.png
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons/32.png
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons/48.png
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons/64.png
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons/96.png
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons Maskable/
+    web-profile/Default/Web Applications/Manifest Resources/mpnpojknpmmopombnjdcgaaiekajbnjb/Trusted Icons/Icons Monochrome/
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons/
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons/128.png
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons/192.png
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons/256.png
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons/32.png
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons/48.png
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons/64.png
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons/96.png
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons Maskable/
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Icons Monochrome/
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons/
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons/128.png
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons/192.png
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons/256.png
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons/32.png
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons/48.png
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons/64.png
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons/96.png
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons Maskable/
+    web-profile/Default/Web Applications/Manifest Resources/pommaclcbfghclhalboakcipcmmndhcj/Trusted Icons/Icons Monochrome/
+    web-profile/Default/Web Applications/Temp/
+    web-profile/Default/Web Data
+    web-profile/Default/Web Data-journal
+    web-profile/Default/WebStorage/
+    web-profile/Default/WebStorage/QuotaManager
+    web-profile/Default/WebStorage/QuotaManager-journal
+    web-profile/extensions_crx_cache/
+    web-profile/extensions_crx_cache/metadata.json
+    web-profile/FileTypePolicies/
+    web-profile/GPUPersistentCache/
+    web-profile/GPUPersistentCache/DawnGraphiteCache/
+    web-profile/GPUPersistentCache/DawnGraphiteCache/IJJICRHIKXILGDQE2YZMDJ6ISY4OJJCG/
+    web-profile/GPUPersistentCache/DawnGraphiteCache/IJJICRHIKXILGDQE2YZMDJ6ISY4OJJCG/cache.db
+    web-profile/GPUPersistentCache/DawnGraphiteCache/IJJICRHIKXILGDQE2YZMDJ6ISY4OJJCG/cache.db-wal
+    web-profile/hyphen-data/
+    web-profile/Last Browser
+    web-profile/Last Version
+    web-profile/Local State
+    web-profile/lockfile
+    web-profile/MEIPreload/
+    web-profile/OnDeviceHeadSuggestModel/
+    web-profile/OptGuidePredictionModels/
+    web-profile/OptGuidePredictionModels/GeolocationPermissions/
+    web-profile/OptimizationGuideModelsManifest/
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/laya_solution_config.binarypb
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/manifest.binarypb
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/manifest.json
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/prompt_gemma4_12b_solution_config.binarypb
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/prompt_gemma4_4b_solution_config.binarypb
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/prompt_gemma4_solution_config.binarypb
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/prompt_solution_config.binarypb
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/proofreader_small_expert_model_solution_config.binarypb
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/scam_detection_solution_config.binarypb
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/speech_recognition_small_expert_model_solution_config.binarypb
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/summarizer_gemma4_12b_solution_config.binarypb
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/summarizer_gemma4_4b_solution_config.binarypb
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/summarizer_gemma4_solution_config.binarypb
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/summarizer_nano_v3_solution_config.binarypb
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/summarizer_small_expert_model_solution_config.binarypb
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/writing_assistance_gemma4_12b_solution_config.binarypb
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/writing_assistance_gemma4_4b_solution_config.binarypb
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/writing_assistance_gemma4_solution_config.binarypb
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/writing_assistance_solution_config.binarypb
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/_metadata/
+    web-profile/OptimizationGuideModelsManifest/1.20261108.2/_metadata/verified_contents.json
+    web-profile/OptimizationHints/
+    web-profile/optimization_guide_model_store/
+    web-profile/optimization_guide_model_store/2/
+    web-profile/optimization_guide_model_store/2/63922A0C010C80A5/
+    web-profile/optimization_guide_model_store/2/63922A0C010C80A5/6AA8A2D74DBF6BF6/
+    web-profile/optimization_guide_model_store/2/63922A0C010C80A5/6AA8A2D74DBF6BF6/model-info.pb
+    web-profile/optimization_guide_model_store/2/63922A0C010C80A5/6AA8A2D74DBF6BF6/model.tflite
+    web-profile/optimization_guide_model_store/25/
+    web-profile/optimization_guide_model_store/25/63922A0C010C80A5/
+    web-profile/optimization_guide_model_store/25/63922A0C010C80A5/9B24C08073925793/
+    web-profile/optimization_guide_model_store/25/63922A0C010C80A5/9B24C08073925793/model-info.pb
+    web-profile/optimization_guide_model_store/25/63922A0C010C80A5/9B24C08073925793/model.tflite
+    web-profile/optimization_guide_model_store/25/63922A0C010C80A5/9B24C08073925793/visual_model_desktop.tflite
+    web-profile/optimization_guide_model_store/26/
+    web-profile/optimization_guide_model_store/26/63922A0C010C80A5/
+    web-profile/optimization_guide_model_store/26/63922A0C010C80A5/66158303F6739694/
+    web-profile/optimization_guide_model_store/26/63922A0C010C80A5/66158303F6739694/model-info.pb
+    web-profile/optimization_guide_model_store/26/63922A0C010C80A5/66158303F6739694/model.tflite
+    web-profile/optimization_guide_model_store/43/
+    web-profile/optimization_guide_model_store/43/63922A0C010C80A5/
+    web-profile/optimization_guide_model_store/43/63922A0C010C80A5/A45B7C8F3D0BFF21/
+    web-profile/optimization_guide_model_store/43/63922A0C010C80A5/A45B7C8F3D0BFF21/model-info.pb
+    web-profile/optimization_guide_model_store/43/63922A0C010C80A5/A45B7C8F3D0BFF21/model.tflite
+    web-profile/optimization_guide_model_store/43/63922A0C010C80A5/A45B7C8F3D0BFF21/sentencepiece.model
+    web-profile/optimization_guide_model_store/45/
+    web-profile/optimization_guide_model_store/45/63922A0C010C80A5/
+    web-profile/optimization_guide_model_store/45/63922A0C010C80A5/AF320040B20BF477/
+    web-profile/optimization_guide_model_store/45/63922A0C010C80A5/AF320040B20BF477/model-info.pb
+    web-profile/optimization_guide_model_store/45/63922A0C010C80A5/AF320040B20BF477/model.tflite
+    web-profile/optimization_guide_model_store/52/
+    web-profile/optimization_guide_model_store/52/63922A0C010C80A5/
+    web-profile/optimization_guide_model_store/52/63922A0C010C80A5/5D67A564F2437BBB/
+    web-profile/optimization_guide_model_store/52/63922A0C010C80A5/5D67A564F2437BBB/model-info.pb
+    web-profile/optimization_guide_model_store/52/63922A0C010C80A5/5D67A564F2437BBB/model.tflite
+    web-profile/optimization_guide_model_store/58/
+    web-profile/optimization_guide_model_store/58/63922A0C010C80A5/
+    web-profile/optimization_guide_model_store/58/63922A0C010C80A5/CAE253EA223C91D2/
+    web-profile/optimization_guide_model_store/58/63922A0C010C80A5/CAE253EA223C91D2/model-info.pb
+    web-profile/optimization_guide_model_store/58/63922A0C010C80A5/CAE253EA223C91D2/model.tflite
+    web-profile/optimization_guide_model_store/9/
+    web-profile/optimization_guide_model_store/9/63922A0C010C80A5/
+    web-profile/optimization_guide_model_store/9/63922A0C010C80A5/75167872DDCE49A8/
+    web-profile/optimization_guide_model_store/9/63922A0C010C80A5/75167872DDCE49A8/model-info.pb
+    web-profile/optimization_guide_model_store/9/63922A0C010C80A5/75167872DDCE49A8/model.tflite
+    web-profile/OriginTrials/
+    web-profile/PKIMetadata/
+    web-profile/PlatformRuntime/
+    web-profile/PlatformRuntime/2026.11.30.0/
+    web-profile/PlatformRuntime/2026.11.30.0/manifest.json
+    web-profile/PlatformRuntime/2026.11.30.0/_metadata/
+    web-profile/PlatformRuntime/2026.11.30.0/_metadata/verified_contents.json
+    web-profile/PrivacySandboxAttestationsPreloaded/
+    web-profile/RecoveryImproved/
+    web-profile/Safe Browsing/
+    web-profile/Safe Browsing/ChromeExtMalware.store
+    web-profile/Safe Browsing/ChromeExtMalware.store.32_13440837531689195
+    web-profile/Safe Browsing/UrlBilling.store
+    web-profile/Safe Browsing/UrlBilling.store.4_13440850137966789
+    web-profile/Safe Browsing/UrlCsdAllowlist.store
+    web-profile/Safe Browsing/UrlCsdAllowlist.store.32_13440817654577086
+    web-profile/Safe Browsing/UrlCsdAllowlist.store.4_13440817654576965
+    web-profile/Safe Browsing/UrlCsdDownloadAllowlist.store
+    web-profile/Safe Browsing/UrlCsdDownloadAllowlist.store.32_13440817654616289
+    web-profile/Safe Browsing/UrlHighConfidenceAllowlist.store
+    web-profile/Safe Browsing/UrlHighConfidenceAllowlist.store.32_13440817654671125
+    web-profile/Safe Browsing/UrlMalBin.store
+    web-profile/Safe Browsing/UrlMalBin.store.4_13440850137973824
+    web-profile/Safe Browsing/UrlMalware.store
+    web-profile/Safe Browsing/UrlMalware.store.4_13440850137987242
+    web-profile/Safe Browsing/UrlSoceng.store
+    web-profile/Safe Browsing/UrlSoceng.store.4_13440850137995636
+    web-profile/Safe Browsing/UrlSubresourceFilter.store
+    web-profile/Safe Browsing/UrlSubresourceFilter.store.4_13440850137958392
+    web-profile/Safe Browsing/UrlSuspiciousSite.store
+    web-profile/Safe Browsing/UrlSuspiciousSite.store.4_13440817654653231
+    web-profile/Safe Browsing/UrlUws.store
+    web-profile/Safe Browsing/UrlUws.store.4_13440850137981416
+    web-profile/SafetyTips/
+    web-profile/segmentation_platform/
+    web-profile/segmentation_platform/ukm_db
+    web-profile/segmentation_platform/ukm_db-wal
+    web-profile/ShaderCache/
+    web-profile/ShaderCache/data_0
+    web-profile/ShaderCache/data_1
+    web-profile/ShaderCache/data_2
+    web-profile/ShaderCache/data_3
+    web-profile/ShaderCache/index
+    web-profile/SSLErrorAssistant/
+    web-profile/Subresource Filter/
+    web-profile/Subresource Filter/Unindexed Rules/
+    web-profile/TrustTokenKeyCommitments/
+    web-profile/Variations
+    web-profile/VariationsSafeSeedV2
+    web-profile/VariationsSeedV2
+    web-profile/WasmTtsEngine/
+    web-profile/WidevineCdm/
+    web-profile/ZxcvbnData/
+  quark-cp-* 中转目录残留数：0
+
+## ⑨ 只读交叉核对（ls / du / peek / verify）
+  ls /quark-cli-selftest-2026-12-04T09-30-30Z-cp  exit=0
+    alpha.txt        type=file   size=30  fid=4bc31626da564c51af4b83368541aec4
+  du /quark-cli-selftest-2026-12-04T09-30-30Z-put  exit=0  files=3 dirs=1 bytes=79
+  du /quark-cli-selftest-2026-12-04T09-30-30Z-cp  exit=0  files=1 dirs=0 bytes=30
+  peek 源端 md5（网盘权威值）= "31cb89d754d24d5ea047ca65dbfef766"  md5Obfuscated=true
+  peek 目标端 md5（网盘权威值）= "31cb89d754d24d5ea047ca65dbfef766"  md5Obfuscated=true
+  verify 本地 vs 网盘  exit=0
+    md5(网盘声明)="31cb89d754d24d5ea047ca65dbfef766"  expectedMd5="31cb89d754d24d5ea047ca65dbfef766"  localMd5(本地明文)="89d0d5c4eed2f39cade27f7415fc0c0b"
+    sizeMatch=true  md5Match=null  md5Obfuscated=true  verified=true  verifiedBy="size"
+
+
+### ⑩ rm 删除本轮自建的两个远端目录
+$ quark rm /quark-cli-selftest-2026-12-04T09-30-30Z-put /quark-cli-selftest-2026-12-04T09-30-30Z-cp --yes --json
+exit=0
+--- stdout ---
+{
+  "ok": true,
+  "results": [
+    {
+      "path": "/quark-cli-selftest-2026-12-04T09-30-30Z-put",
+      "ok": true,
+      "taskId": "2a1cf9b4d51c40ea9921b38bec37c232",
+      "affectedFileNum": 5,
+      "affectedFileSize": 79
+    },
+    {
+      "path": "/quark-cli-selftest-2026-12-04T09-30-30Z-cp",
+      "ok": true,
+      "taskId": "84dccb186fdd490589a85097a117c7ae",
+      "affectedFileNum": 2,
+      "affectedFileSize": 30
+    }
+  ],
+  "deleted": 2,
+  "failed": 0,
+  "meta": {
+    "command": "rm",
+    "version": "0.2.0",
+    "profile": "default",
+    "elapsedMs": 3597
+  }
+}
+## ⑪ 清理后远端状态
+  根目录项数（清理后）: 6
+    [protected] /来自：云收藏  fid=ae891a3797394b678e100df6299e8556
+    [protected] /来自：分享  fid=edbc8f8173b74479a739a00f09e9d300
+    [protected] /夸克网盘使用指南.png  fid=ab90e1671f4f44168ed5d0fbd9168463
+    [protected] /夸克网盘能干什么.mp4  fid=8bcc94b3d6244350a0964918fa11a533
+    [protected] /夸克网盘使用指南.pdf  fid=1d2bde8fb7eb4dd39fd77bb41295e897
+    [protected] /夸克精选壁纸  fid=18aeeb5625a840f58cb8357252cbb3ee
+  /来自：分享 项数（清理后）: 66（测试前 66）
+  ls 已删目录 /quark-cli-selftest-2026-12-04T09-30-30Z-put  exit=6  errno=6
+  ls 已删目录 /quark-cli-selftest-2026-12-04T09-30-30Z-cp  exit=6  errno=6
+  回收站里本轮自建项（删=进回收站，非永久删除；CLI 无 purge 命令，只有只读 recycle list）：
+    quark-cli-selftest-2026-12-04T09-30-30Z-cp  type=dir  movedToRecycleAt=2026-12-04T09:30:46.526Z  purgeAt=2027-01-03T09:30:46.526Z
+    quark-cli-selftest-2026-12-04T09-30-30Z-put  type=dir  movedToRecycleAt=2026-12-04T09:30:44.337Z  purgeAt=2027-01-03T09:30:44.337Z
+  受保护项判据（6 项全在 + fid 不变 + /来自：分享 项数不变）: true
+
+## ⑫ 结论
+  ① put 目录递归：远端**按本地结构建了子目录**（不是平铺） ⇒ 设计符合预期。
+     新建远端目录的索引延迟**本次未出现**：ensureRemoteDir 把 fid 一路攥在手里
+     往下传（lib/upload.js），上传完立刻 ls 得到 errno=6 之外的正常结果，无 errno=6。
+ ② cp 单文件：网盘文件 → 另一个网盘目录跑通，下载腿与上传腿都成功。
+  ③ 校验口径与设计一致：md5Match=null、md5Obfuscated=true、verifiedBy=size、verified=true。
+  ④ 中转文件用完即删（lib/copy.js 的 finally），数据根里没有 quark-cp-* 残留。
+  ⑤ cp 只支持单文件（目录源报 errno=2）、经本机磁盘中转 —— 与设计一致。
+
+## ⑬ 本轮验证的三个修复（复核提出的 3 个真实缺陷）
+
+### ① P1-1 · put 目录分支恒抛 ReferenceError（r 未定义）—— ✅ 已闭环
+
+  位置：bin/quark.js 的 `return r.failed > 0 ? 9 : 0;` → 已改为 `return dirResult.failed > 0 ? 9 : 0;`
+  （`r` 在该作用域从未定义，只是 text 回调的形参）。
+
+  **本轮实测（put 目录，真实账号）：**
+  - 退出码 = **0**（修复前恒为 1）
+  - stdout 的 JSON 信封个数 = **1**（修复前是 2：成功信封 + 错误信封）
+  - succeeded=3 failed=0
+  - 判据：退出码为 0 **且** 信封恰好 1 个 ⇒ P1-1 已闭环。
+
+### ② P1-2 · cp 在默认配置下恒被护栏拒（errno=2）—— ✅ 已闭环
+
+  修法：
+  - 新增 `paths.stagingDir()`（<数据根>/staging）：cp 的**中转区与配置目录分离**；
+  - `lib/guard.js` 的 classifyLocalPath 从「整个 configDir 一律敏感」**细化到文件/子目录级**：
+    只对 staging/ 这一棵子树**精确豁免**（且仅 CLI 内部调用带 allowStaging 时），
+    配置目录里的 config.json / cookie / 浏览器会话 / 用户自己放的文件**仍一律被拒**；
+  - `lib/paths.js` 头部注释不再建议两个变量同指，并说明同指时中转区落在哪。
+
+  **本轮实测（cp，单文件，真实账号，常规配置 —— 不绕行）：**
+  - 退出码 = **0**（修复前是 2）
+  - 错误码   = undefined（修复前 errno=2「拒绝写入敏感本地路径」）
+  - 判据：errno **不是** 2 **且** 退出码为 0 ⇒ P1-2 已闭环。
+
+### ③ P2 · md5 字段在不同命令里含义不同 —— ✅ 已闭环
+
+  **根因（本轮实测查明，比复核者当时的判断更深一层）：**
+  - `upload/finish` 响应里的 md5 **不是**网盘权威值 —— 它只是**回显**我们上传时
+    在 formupload/pre 里送上去的**本地明文 MD5**（实测两者逐字相同）。
+    ⇒ 此前 put 报的 md5 之所以等于本地内容 md5，不是「finish 没带 md5 导致回退」，
+      而是 **finish 带的 md5 本来就是本地值的回显**。
+  - 网盘权威（混淆）md5 **只在 /1/clouddrive/file/download 的条目里**
+    （file/info 不带 md5 键、file/sort 的条目也不带）。
+
+  **修法（口径全线统一）：**
+  - put/cp：**上传成功后按 fid 再查一次 file/download** 取权威值；拿不到就显式 null；
+  - 全仓统一：`md5` = **网盘声明的混淆值**（所有命令一致）；
+    `localMd5` = **本地文件内容的明文 MD5**（get/verify/put/cp 都给）；
+  - get/verify 此前把**本地明文**装进 `md5`、peek/dedup 把**网盘混淆值**装进 `md5` ——
+    本轮一并统一（同一个字段名不再有两种含义）；
+  - cp 的两端都是**远端对象** ⇒ 混淆值确定性 ⇒ **远端 ↔ 远端可比**，
+    故 cp 现在能真正做 md5 比对（`md5Match` 不再恒为 null），并新增 `srcMd5`。
+
+  **本轮实测：**
+  - put 每个文件的 md5 = "31cb89d754d24d5ea047ca65dbfef766"
+    （网盘声明的混淆值，来自上传后按 fid 查 file/download）；
+  - put 每个文件的 localMd5 = "89d0d5c4eed2f39cade27f7415fc0c0b"（本地内容明文 md5）；
+  - verify/peek 报的网盘权威 md5 = "31cb89d754d24d5ea047ca65dbfef766"（远端口径，与 put 的 md5 同口径）；
+  - 判据：put 的 md5 **既不等于**本地内容 md5、**又与** peek/verify 的网盘 md5 同口径
+    ⇒ P2 已闭环。
+
+## ⑭ 复跑方法
+  $env:QUARK_CONFIG_DIR = "<repo>.secrets"
+  node scripts/evidence/real-account-cp-put.mjs
+  脚本会自建沙箱与两个远端目录、跑完全流程、写本文件，并清理远端与本地沙箱。
+  登录态由 config.json 提供（网页版会话，含 HttpOnly 的 __puus），脚本不读取其内容。
+
+## ⑮ 本地清理
+  沙箱目录 <REPO>/quark-cli-selftest-<ts> 已删除：true
+  staging 区残留 quark-cp-* 数：0
+  （数据根是常规配置目录 —— **不整目录删**，只清本轮自建的 staging 子目录）
+

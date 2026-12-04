@@ -137,7 +137,7 @@ test("ls 单文件路径：返回的条目可直接喂给 get", async () => {
   }
 });
 
-test("get 全链路：下载 + 校验落盘，输出 size/verified/md5/md5Match", async () => {
+test("get 全链路：下载 + 校验落盘，输出 size/verified/md5/localMd5/md5Match", async () => {
   const buf = crypto.randomBytes(12345);
   const fileServer = await startFileServer(buf);
   const server = await startFakeServer((req, body, url) => {
@@ -145,7 +145,8 @@ test("get 全链路：下载 + 校验落盘，输出 size/verified/md5/md5Match"
       return ok({ list: [{ fid: "f1", file_name: "movie.bin", dir: false, size: buf.length }], metadata: { total: 1 } });
     }
     if (url.pathname === "/1/clouddrive/file/download") {
-      return ok([{ fid: "f1", file_name: "movie.bin", size: buf.length, download_url: fileServer.url }]);
+      // ⚠️ 网盘声明的 md5 是**混淆值**（≠ 明文 MD5）—— 真实账号实测
+      return ok([{ fid: "f1", file_name: "movie.bin", size: buf.length, md5: "0".repeat(32), download_url: fileServer.url }]);
     }
     return { status: 404, body: { status: 404, code: 404, message: "nope" } };
   });
@@ -159,7 +160,10 @@ test("get 全链路：下载 + 校验落盘，输出 size/verified/md5/md5Match"
     const j = JSON.parse(r.stdout);
     assert.strictEqual(j.size, buf.length);
     assert.strictEqual(j.verified, true);
-    assert.strictEqual(j.md5, crypto.createHash("md5").update(buf).digest("hex"));
+    // md5 口径（2026-12-04 P2 修复 · 全仓统一）：
+    //   md5 = 网盘声明的混淆值；localMd5 = 本地落盘文件的明文 MD5
+    assert.strictEqual(j.md5, "0".repeat(32), "md5 应是网盘声明值");
+    assert.strictEqual(j.localMd5, crypto.createHash("md5").update(buf).digest("hex"), "localMd5 应是本地明文 MD5");
     assert.strictEqual(j.md5Match, null);
     assert.ok(fs.existsSync(j.localPath), "落盘文件应存在");
     assert.ok(fs.readFileSync(j.localPath).equals(buf), "落盘内容应与源一致");

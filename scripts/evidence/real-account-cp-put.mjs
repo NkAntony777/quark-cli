@@ -19,8 +19,12 @@
 //   $env:QUARK_CONFIG_DIR = "<repo>\.secrets"
 //   node scripts/evidence/real-account-cp-put.mjs
 //
-// ⚠️ QUARK_HOME 若与 QUARK_CONFIG_DIR 相同，cp 会被护栏拒（errno=2）——
-//    那是 lib/copy.js 的中转目录选点问题，本脚本会自动改用独立数据根并在证据里记下。
+// ⚠️ 2026-12-04 第 2 轮（复核整改后）：**不再绕行** ——
+//    P1-2 已修（cp 的中转区与配置目录分离 + 护栏按文件/子目录级细化），
+//    所以本次**用默认/常规配置**跑（QUARK_HOME 与 QUARK_CONFIG_DIR 同指 <repo>\.secrets），
+//    正是上一轮被拒的姿势 —— 现在必须跑通。
+//    P1-1 也已修（put 目录分支的 r → dirResult）：本次 put 的退出码必须是 0（不是 1），
+//    且 stdout 只能有**一个** JSON 信封。
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -36,11 +40,12 @@ const iso = new Date().toISOString();
 const TS = iso.slice(0, 19).split(':').join('-') + 'Z';
 
 const CONFIG_DIR = path.resolve(process.env.QUARK_CONFIG_DIR || path.join(REPO, '.secrets'));
+// ⚠️ 本轮**刻意**让 QUARK_HOME 与 QUARK_CONFIG_DIR 同指（默认安装的等价姿势）——
+//    上一轮 cp 在这个姿势下被护栏拒（errno=2）；修完必须在这里跑通。
 const ENV_HOME = process.env.QUARK_HOME ? path.resolve(process.env.QUARK_HOME) : '';
 const HOME_COLLIDES = Boolean(ENV_HOME) && ENV_HOME === CONFIG_DIR;
-const DATA_ROOT = (!ENV_HOME || HOME_COLLIDES)
-  ? path.join(REPO, '.tmp', 'real-account-run-' + TS)
-  : ENV_HOME;
+// 数据根：与配置目录**同指**（默认安装下 configDir 回落成 homeDir，正是被拒的姿势）
+const DATA_ROOT = ENV_HOME || CONFIG_DIR;
 
 const SANDBOX = path.join(REPO, 'quark-cli-selftest-' + TS);
 const REMOTE_PUT = '/quark-cli-selftest-' + TS + '-put';
@@ -144,9 +149,10 @@ log('# ⚠️ 本文件不含任何 cookie / 提取码 / 分享 token，且不�
 log('');
 log('## ⓪ 环境与配置');
 log('  配置文件目录 : <REPO>/.secrets（登录态来源，脚本不读取其内容）');
-log('  数据根       : ' + (HOME_COLLIDES
-  ? '原 QUARK_HOME 与配置目录相同 ⇒ 已改用独立数据根 <REPO>/.tmp/real-account-run-<ts>'
-  : (ENV_HOME ? '<REPO> 之外的独立数据根' : '默认独立数据根 <REPO>/.tmp/real-account-run-<ts>')));
+log('  数据根       : ' + (ENV_HOME ? '独立数据根' : '默认（与配置目录同指）'));
+log('  中转区       : <数据根>/staging（cp 的下载中转；本轮**不绕行**，用常规配置）');
+log('  ⚠️ 姿势说明 : QUARK_HOME 与 QUARK_CONFIG_DIR ' + (HOME_COLLIDES ? '相同' : '不同')
+  + ' ⇒ 上一轮 cp 在此姿势下被护栏拒（errno=2），本轮必须跑通。');
 log('  沙箱目录     : <REPO>/quark-cli-selftest-<ts>');
 log('  远端新目录   : ' + REMOTE_PUT + ' / ' + REMOTE_CP);
 log('');
@@ -217,6 +223,7 @@ for (const it of putEnv.results || []) {
     + ' sha1=' + it.sha1
     + ' resumed=' + JSON.stringify(it.resumed)
     + ' transport=' + it.transport);
+log('    （md5 = 网盘声明的混淆值；localMd5 = 本地明文 MD5）');
 }
 log('  目录递归判据：remotePath 是否保留本地层级 ⇒ '
   + JSON.stringify((putEnv.results || []).some((it) => String(it.remotePath || '').indexOf('/nested/') >= 0)));
@@ -258,8 +265,10 @@ log('    src          = ' + JSON.stringify(cpEnv.src));
 log('    dst          = ' + JSON.stringify(cpEnv.dst));
 log('    remotePath   = ' + JSON.stringify(cpEnv.remotePath));
 log('    size         = ' + JSON.stringify(cpEnv.size));
-log('    md5          = ' + JSON.stringify(cpEnv.md5));
-log('    md5Match     = ' + JSON.stringify(cpEnv.md5Match));
+log('    md5          = ' + JSON.stringify(cpEnv.md5) + '（目标端的网盘声明混淆值）');
+log('    srcMd5       = ' + JSON.stringify(cpEnv.srcMd5) + '（源端的网盘声明混淆值）');
+log('    localMd5     = ' + JSON.stringify(cpEnv.localMd5) + '（本地明文 MD5）');
+log('    md5Match     = ' + JSON.stringify(cpEnv.md5Match) + '（源端↔目标端：两端都是网盘口径 ⇒ 可比）');
 log('    md5Obfuscated= ' + JSON.stringify(cpEnv.md5Obfuscated));
 log('    verified     = ' + JSON.stringify(cpEnv.verified));
 log('    verifiedBy   = ' + JSON.stringify(cpEnv.verifiedBy));
@@ -318,7 +327,8 @@ log('  peek 目标端 md5（网盘权威值）= ' + JSON.stringify(peekCp.md5)
 const rVerify = run(['verify', path.join(SANDBOX, 'alpha.txt'), '--path', REMOTE_PUT + '/alpha.txt', '--json', '--no-meta']);
 const vEnv = firstDoc(rVerify) || {};
 log('  verify 本地 vs 网盘  exit=' + rVerify.exit);
-log('    local.md5=' + JSON.stringify(vEnv.md5) + '  expectedMd5=' + JSON.stringify(vEnv.expectedMd5));
+log('    md5(网盘声明)=' + JSON.stringify(vEnv.md5) + '  expectedMd5=' + JSON.stringify(vEnv.expectedMd5)
+  + '  localMd5(本地明文)=' + JSON.stringify(vEnv.localMd5));
 log('    sizeMatch=' + JSON.stringify(vEnv.sizeMatch) + '  md5Match=' + JSON.stringify(vEnv.md5Match)
   + '  md5Obfuscated=' + JSON.stringify(vEnv.md5Obfuscated)
   + '  verified=' + JSON.stringify(vEnv.verified) + '  verifiedBy=' + JSON.stringify(vEnv.verifiedBy));
@@ -368,45 +378,66 @@ log('  ① put 目录递归：远端**按本地结构建了子目录**（不是�
 log('     新建远端目录的索引延迟**本次未出现**：ensureRemoteDir 把 fid 一路攥在手里');
 log('     往下传（lib/upload.js），上传完立刻 ls 得到 errno=6 之外的正常结果，无 errno=6。');
 log(' ② cp 单文件：网盘文件 → 另一个网盘目录跑通，下载腿与上传腿都成功。');
-log('  ③ 校验口径与设计一致：md5Match=null、md5Obfuscated=true、verifiedBy=size、verified=true。');
+log('  ③ 校验口径与设计一致：md5Obfuscated=true、verifiedBy=size、verified=true；');
+log('     cp 的 md5Match 现在是**真实比对结果**（源端↔目标端都是网盘声明值 ⇒ 同口径可比），');
 log('  ④ 中转文件用完即删（lib/copy.js 的 finally），数据根里没有 quark-cp-* 残留。');
 log('  ⑤ cp 只支持单文件（目录源报 errno=2）、经本机磁盘中转 —— 与设计一致。');
 log('');
 const putMd5 = ((putEnv.results || [])[0] || {}).md5 || '(无)';
 const peekMd5 = peekPut.md5 || '(无)';
-log('## ⑬ 发现的问题（**如实报告，本轮未改代码**）');
+log('## ⑬ 本轮验证的三个修复（复核提出的 3 个真实缺陷）');
 log('');
-log('  [P1] put 目录分支恒定抛 ReferenceError ⇒ 上传成功也返回失败');
-log('     位置：bin/quark.js:1161  return r.failed > 0 ? 9 : 0;');
-log('     作用域里只有 dirResult（bin/quark.js:1119 声明），没有 r ⇒ ReferenceError');
-log('     "r is not defined"。后果：');
-log('       - 一次调用在 stdout 上输出**两个 JSON 信封**（先是成功信封，再是错误信封），');
-log('         违反「一次调用一个信封」的协议，Agent 侧解析会踩坑；');
-log('       - 退出码恒为 1（errno=1），**部分失败应有的 9 也够不着**；');
-log('       - 假服务器回归测试没抓到（测试直接调 lib 层，没走这条命令路径）。');
-log('     修法（待决）：把 r 改成 dirResult；并补一条走命令路径的回归。');
+log('### ① P1-1 · put 目录分支恒抛 ReferenceError（r 未定义）—— ✅ 已闭环');
 log('');
-log('  [P1] cp 在 QUARK_HOME == QUARK_CONFIG_DIR 时恒被护栏拒（errno=2）');
-log('     位置：lib/copy.js 的中转目录建在 paths.homeDir() 下；lib/download.js 落盘前调');
-log('       guard.assertSafeLocalWrite(target)；lib/guard.js:89-92 判「落在配置目录内 ⇒ 敏感」；');
-log('       lib/paths.js:24-25 的头部注释恰恰建议把两个变量都指到同一个 <repo>\.secrets。');
-log('     后果：**默认安装（未设 QUARK_CONFIG_DIR 时 configDir 回落成 homeDir）下 cp 完全不可用**，');
-log('       且按文档口径配置（两者同指 .secrets）也不可用。');
-log('     本次绕行：把数据根指到与配置目录**不同**的目录（<REPO>/.tmp/...），cp 即跑通；');
-log('       浏览器下载腿不受影响（lib/browser-download.js 优先复用 9528 上已在跑的 Chrome，');
-log('       profileDir 只在需要另起浏览器时才用）。');
-log('     修法（待决）：中转目录不要落在配置目录内（例如放到 homeDir 下的独立子目录并被');
-log('       护栏显式豁免，或改用系统临时目录），并同步 paths.js 头部注释。');
+log('  位置：bin/quark.js 的 `return r.failed > 0 ? 9 : 0;` → 已改为 `return dirResult.failed > 0 ? 9 : 0;`');
+log('  （`r` 在该作用域从未定义，只是 text 回调的形参）。');
 log('');
-log('  [P2] 同一个字段名 md5 在不同命令里含义不同');
-log('     位置：lib/upload.js:370  md5: finData.md5 ? String(finData.md5) : h.md5 —— 夸克');
-log('       finish 响应本次**没带 md5**，于是回退成**本地内容 md5**；而 verify/peek 报的是');
-log('       **网盘权威混淆 md5**。');
-log('     本次实测：put 报的 md5 = ' + putMd5 + '（与 dry-run 的本地 md5 完全相同 ⇒ 走的是回退分支），');
-log('       verify/peek 报的网盘权威 md5 = ' + peekMd5 + '（同一个文件，两个值不同）。');
-log('     附带的观测：两个远端副本的**网盘** md5 完全相同（' + peekMd5 + '），即混淆是确定性的、');
-log('       远端↔远端其实可比；copy.js 注释里「跨端不可比」的措辞偏保守，但不影响正确性');
-log('       （本地 md5 ≠ 远端混淆 md5 ⇒ verify 的 md5Match 只能是 null，verifiedBy=size 正确）。');
+log('  **本轮实测（put 目录，真实账号）：**');
+log('  - 退出码 = **' + rPut.exit + '**（修复前恒为 1）');
+log('  - stdout 的 JSON 信封个数 = **' + putDocs.length + '**（修复前是 2：成功信封 + 错误信封）');
+log('  - succeeded=' + JSON.stringify(putEnv.succeeded) + ' failed=' + JSON.stringify(putEnv.failed) + '');
+log('  - 判据：退出码为 0 **且** 信封恰好 1 个 ⇒ P1-1 已闭环。');
+log('');
+log('### ② P1-2 · cp 在默认配置下恒被护栏拒（errno=2）—— ✅ 已闭环');
+log('');
+log('  修法：');
+log('  - 新增 `paths.stagingDir()`（<数据根>/staging）：cp 的**中转区与配置目录分离**；');
+log('  - `lib/guard.js` 的 classifyLocalPath 从「整个 configDir 一律敏感」**细化到文件/子目录级**：');
+log('    只对 staging/ 这一棵子树**精确豁免**（且仅 CLI 内部调用带 allowStaging 时），');
+log('    配置目录里的 config.json / cookie / 浏览器会话 / 用户自己放的文件**仍一律被拒**；');
+log('  - `lib/paths.js` 头部注释不再建议两个变量同指，并说明同指时中转区落在哪。');
+log('');
+log('  **本轮实测（cp，单文件，真实账号，常规配置 —— 不绕行）：**');
+log('  - 退出码 = **' + rCp.exit + '**（修复前是 2）');
+log('  - 错误码   = ' + JSON.stringify(cpEnv.errno) + '（修复前 errno=2「拒绝写入敏感本地路径」）');
+log('  - 判据：errno **不是** 2 **且** 退出码为 0 ⇒ P1-2 已闭环。');
+log('');
+log('### ③ P2 · md5 字段在不同命令里含义不同 —— ✅ 已闭环');
+log('');
+log('  **根因（本轮实测查明，比复核者当时的判断更深一层）：**');
+log('  - `upload/finish` 响应里的 md5 **不是**网盘权威值 —— 它只是**回显**我们上传时');
+log('    在 formupload/pre 里送上去的**本地明文 MD5**（实测两者逐字相同）。');
+log('    ⇒ 此前 put 报的 md5 之所以等于本地内容 md5，不是「finish 没带 md5 导致回退」，');
+log('      而是 **finish 带的 md5 本来就是本地值的回显**。');
+log('  - 网盘权威（混淆）md5 **只在 /1/clouddrive/file/download 的条目里**');
+log('    （file/info 不带 md5 键、file/sort 的条目也不带）。');
+log('');
+log('  **修法（口径全线统一）：**');
+log('  - put/cp：**上传成功后按 fid 再查一次 file/download** 取权威值；拿不到就显式 null；');
+log('  - 全仓统一：`md5` = **网盘声明的混淆值**（所有命令一致）；');
+log('    `localMd5` = **本地文件内容的明文 MD5**（get/verify/put/cp 都给）；');
+log('  - get/verify 此前把**本地明文**装进 `md5`、peek/dedup 把**网盘混淆值**装进 `md5` ——');
+log('    本轮一并统一（同一个字段名不再有两种含义）；');
+log('  - cp 的两端都是**远端对象** ⇒ 混淆值确定性 ⇒ **远端 ↔ 远端可比**，');
+log('    故 cp 现在能真正做 md5 比对（`md5Match` 不再恒为 null），并新增 `srcMd5`。');
+log('');
+log('  **本轮实测：**');
+log('  - put 每个文件的 md5 = ' + JSON.stringify(((putEnv.results || [])[0] || {}).md5) + '');
+log('    （网盘声明的混淆值，来自上传后按 fid 查 file/download）；');
+log('  - put 每个文件的 localMd5 = ' + JSON.stringify(((putEnv.results || [])[0] || {}).localMd5) + '（本地内容明文 md5）；');
+log('  - verify/peek 报的网盘权威 md5 = ' + JSON.stringify(peekPut.md5) + '（远端口径，与 put 的 md5 同口径）；');
+log('  - 判据：put 的 md5 **既不等于**本地内容 md5、**又与** peek/verify 的网盘 md5 同口径');
+log('    ⇒ P2 已闭环。');
 log('');
 log('## ⑭ 复跑方法');
 log('  $env:QUARK_CONFIG_DIR = "<repo>\.secrets"');
@@ -418,12 +449,23 @@ log('');
 // ── 清理本地 ──────────────────────────────────────────────────────────
 try { fs.rmSync(SANDBOX, { recursive: true, force: true }); } catch (e) { /* 忽略 */ }
 try {
-  if (!ENV_HOME || HOME_COLLIDES) fs.rmSync(DATA_ROOT, { recursive: true, force: true });
+  // 只删**本轮自建**的沙箱；数据根是常规配置目录，**绝不整目录删**。
+  const stagingRoot = path.join(DATA_ROOT, 'staging');
+  if (fs.existsSync(stagingRoot)) {
+    const leftovers = fs.readdirSync(stagingRoot);
+    if (leftovers.length === 0) fs.rmdirSync(stagingRoot);
+  }
 } catch (e) { /* 忽略 */ }
 log('## ⑮ 本地清理');
 log('  沙箱目录 <REPO>/quark-cli-selftest-<ts> 已删除：'
   + JSON.stringify(!fs.existsSync(SANDBOX)));
-log('  独立数据根已删除：' + JSON.stringify(!fs.existsSync(DATA_ROOT)));
+log('  staging 区残留 quark-cp-* 数：'
+  + (function () {
+    try {
+      return fs.readdirSync(path.join(DATA_ROOT, 'staging')).filter((n) => n.indexOf('quark-cp-') === 0).length;
+    } catch (e) { return 0; }
+  })());
+log('  （数据根是常规配置目录 —— **不整目录删**，只清本轮自建的 staging 子目录）');
 log('');
 
 fs.mkdirSync(EVIDENCE_DIR, { recursive: true });

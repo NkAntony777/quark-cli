@@ -565,7 +565,9 @@ async function cmdGet(args, ctx) {
     text: (r) => {
       // 文本通道脱敏本地路径（JSON 信封保留原值 —— 那是 Agent 要用的产物路径）
       console.log("已下载：" + sanitize.redactLocalPaths(r.localPath));
-      console.log("size=" + r.size + " verified=" + r.verified + " md5=" + r.md5 + " md5Match=" + r.md5Match);
+      console.log("size=" + r.size + " verified=" + r.verified
+        + " md5=" + r.md5 + "（网盘声明的混淆值）"
+        + " localMd5=" + r.localMd5 + "（本地明文）md5Match=" + r.md5Match);
     },
   }));
   return 0;
@@ -607,7 +609,9 @@ async function cmdVerify(args, ctx) {
     text: (r) => {
       console.log("本地文件: " + r.localPath);
       console.log("size=" + r.size + (r.expectedSize !== null ? "（网盘声明 " + r.expectedSize + "，一致=" + r.sizeMatch + "）" : ""));
-      console.log("md5=" + r.md5 + (r.expectedMd5 ? "（网盘声明 " + r.expectedMd5 + "，一致=" + r.md5Match + "）" : ""));
+      console.log("md5=" + r.md5 + (r.expectedMd5 ? "（网盘声明的混淆值）" : ""));
+      console.log("localMd5=" + r.localMd5 + "（本地明文）"
+        + (r.expectedMd5 ? "（与网盘声明一致=" + r.md5Match + "）" : ""));
       console.log("文件头: " + r.headType + " (" + r.head.slice(0, 32) + ")");
       console.log("verified=" + r.verified);
     },
@@ -1148,7 +1152,8 @@ async function cmdPut(args, ctx) {
         for (const it of r.results) {
           if (it.ok) {
             console.log("  " + it.rel + " → " + it.remotePath
-              + "  size=" + it.size + "  md5=" + it.md5
+              + "  size=" + it.size + "  md5=" + it.md5 + "（网盘声明的混淆值）"
+              + "  localMd5=" + it.localMd5 + "（本地明文）"
               + (it.resumed ? "  （断点续传：命中已完成记录，未重传）" : ""));
           } else {
             console.log("  " + it.rel + "  失败：" + it.error);
@@ -1158,7 +1163,12 @@ async function cmdPut(args, ctx) {
       },
     }));
     // 部分失败 ⇒ 非 0 退出码（不能把残缺结果当成功）
-    return r.failed > 0 ? 9 : 0;
+    // ⚠️ 这里必须用 **dirResult**（目录分支的结果对象）。
+    //    此前写的是 `r.failed` —— 而 `r` 在本作用域**从未定义**（它只是上面
+    //    text 回调 `text: (r) => {...}` 的形参，作用域不覆盖到这里）
+    //    ⇒ 恒抛 ReferenceError ⇒ stdout 输出**两个 JSON 信封**（成功信封 + 错误信封）、
+    //    退出码恒为 1、部分失败应有的 9 也够不着、dry-run 同样中招。
+    return dirResult.failed > 0 ? 9 : 0;
   }
 
   const result = await uploadLib.uploadFile({
@@ -1186,7 +1196,9 @@ async function cmdPut(args, ctx) {
           return;
         }
         console.log("已上传到网盘: " + r.remoteDir + "/" + r.remoteName);
-        console.log("  fid=" + r.fid + "  size=" + r.size + "  md5=" + r.md5);
+        console.log("  fid=" + r.fid + "  size=" + r.size
+          + "  md5=" + r.md5 + "（网盘声明的混淆值）"
+          + "  localMd5=" + r.localMd5 + "（本地明文）");
         if (r.resumed) console.log("  （断点续传：命中已完成记录，未重传）");
       },
     }));
@@ -1301,7 +1313,8 @@ async function cmdCp(args, ctx) {
       console.log("  fid=" + r.fid + "  size=" + r.size + "  verified=" + r.verified
         + "（" + r.verifiedBy + "）");
       console.log("  说明：夸克无复制接口，本次经本机中转（下载 + 上传）完成；"
-        + "md5 是混淆值不可跨端比对，校验以 size 为准。");
+        + "md5 是网盘声明的混淆值（源端与目标端**同口径**，实测两个远端副本完全相同"
+        + "⇒ 可比），localMd5 是本地明文；校验以 size 为准。");
     },
   }));
   return 0;

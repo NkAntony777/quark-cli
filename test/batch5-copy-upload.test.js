@@ -62,13 +62,20 @@ function uploadServer(opts = {}) {
         const custom = opts.onFinish(body);
         if (custom) return custom;
       }
+      // ⚠️ finish 的 md5 **只是回显我们送上去的本地明文 MD5**（真实账号实测）
+      //    ⇒ 不是网盘权威值；权威值在 file/download 里（见下方分支）。
       return ok({
         fid: "fid-new-1",
         pdir_fid: "0",
         size: (body && body.obj_key && opts.sizes && opts.sizes[body.obj_key]) || 7,
-        md5: "obfuscated-md5",
+        md5: "echo-of-local-md5",
         finish: true,
       });
+    }
+    if (req.method === "POST" && url.pathname === "/1/clouddrive/file/download") {
+      // 网盘权威（混淆）md5 —— 按请求的 fid 逐个回
+      const fids = Array.isArray(body && body.fids) ? body.fids : [];
+      return ok(fids.map((fid) => ({ fid: String(fid), file_name: "f", size: 7, md5: "obfuscated-md5" })));
     }
     return ok({});
   });
@@ -108,11 +115,13 @@ test("put 目录：递归上传多个文件，并输出每个文件的 size 与�
       assert.strictEqual(it.ok, true, it.rel + " 应成功");
       assert.strictEqual(typeof it.size, "number", it.rel + " 应有 size");
       assert.ok(it.size > 0, it.rel + " size 应大于 0");
-      // localMd5 = **本地文件内容**的 md5（可比对的那个）；
-      // md5 = 夸克返回的**混淆值**（不可直接比对）—— 两个字段都要给。
-      assert.match(String(it.localMd5), /^[0-9a-f]{32}$/, it.rel + " 应有内容 md5");
+      // ⚠️ md5 口径（2026-12-04 P2 修复 · 全仓统一）：
+      //   md5 = **网盘声明的混淆值**（file/download 给的）；localMd5 = **本地明文 MD5**。
+      //   两个字段语义不能混：md5 ≠ localMd5。
+      assert.strictEqual(it.md5, "obfuscated-md5", it.rel + " 的 md5 应是网盘权威混淆值");
+      assert.match(String(it.localMd5), /^[0-9a-f]{32}$/, it.rel + " 应有本地明文 md5");
+      assert.notStrictEqual(it.md5, it.localMd5, it.rel + " 的 md5 与 localMd5 不能相同");
       assert.match(String(it.sha1), /^[0-9a-f]{40}$/, it.rel + " 应有 sha1");
-      assert.ok(it.md5, it.rel + " 应带远端 md5 字段");
     }
     // 子目录应映射到远端子路径
     const sub = r.results.find((x) => x.rel === "sub/b.txt");
@@ -149,7 +158,11 @@ test("put 目录：--dry-run 不发任何写请求，但报出每个文件的 si
     assert.strictEqual(r.dryRun, true);
     assert.strictEqual(r.total, 1);
     assert.strictEqual(r.results[0].size, 7);
-    assert.strictEqual(r.results[0].md5.length, 32);
+    // ⚠️ md5 口径（2026-12-04 P2 修复）：md5 **只放远端权威混淆值**，
+    //    dry-run 时还没上传 ⇒ 远端值不存在 ⇒ 显式为 null；
+    //    本地内容 md5 在 localMd5。
+    assert.strictEqual(r.results[0].md5, null, "dry-run 的 md5 应为 null（远端权威值还没产生）");
+    assert.match(String(r.results[0].localMd5), /^[0-9a-f]{32}$/, "localMd5 应是本地内容 md5");
     // **不能**发出任何写请求（formupload/pre / upload/finish）
     const writes = server.requests.filter(
       (q) => q.path.includes("formupload") || q.path.includes("upload/finish")
@@ -252,15 +265,16 @@ test("cp：组合实现 —— 先下载（file/download 取直链）再上传�
       });
     }
     if (req.method === "POST" && url.pathname === "/1/clouddrive/file/download") {
-      return ok([
-        {
-          fid: "f1",
-          file_name: "a.txt",
-          size: 7,
-          md5: "obfuscated-md5",
-          download_url: serverRef.url + "/blob/a.txt",
-        },
-      ]);
+      // 网盘权威 md5 按 fid 分派：源端 f1 与目标端 fid-cp 各给各的
+      // （真实账号实测：同内容 ⇒ 同混淆值 ⇒ 两端应相同）
+      const fids = Array.isArray(body && body.fids) ? body.fids : [];
+      return ok(fids.map((fid) => ({
+        fid: String(fid),
+        file_name: "a.txt",
+        size: 7,
+        md5: "obfuscated-md5",
+        download_url: serverRef.url + "/blob/a.txt",
+      })));
     }
     if (req.method === "GET" && url.pathname === "/blob/a.txt") {
       return { status: 200, body: "hello-a" };
@@ -269,7 +283,8 @@ test("cp：组合实现 —— 先下载（file/download 取直链）再上传�
       return ok({ task_id: "t-cp", upload_id: "rapid-cp", obj_key: "obj-cp" });
     }
     if (req.method === "POST" && url.pathname === "/1/clouddrive/file/upload/finish") {
-      return ok({ fid: "fid-cp", pdir_fid: "0", size: 7, md5: "obfuscated-md52", finish: true });
+      // ⚠️ finish 回显的是本地明文 md5（真实账号实测）⇒ 不是权威值
+      return ok({ fid: "fid-cp", pdir_fid: "0", size: 7, md5: "echo-of-local-md5", finish: true });
     }
     return ok({});
   });
@@ -295,9 +310,15 @@ test("cp：组合实现 —— 先下载（file/download 取直链）再上传�
     assert.strictEqual(r.size, 7);
     assert.strictEqual(r.verified, true);
     assert.strictEqual(r.verifiedBy, "size");
-    // md5 是混淆值 ⇒ md5Match 恒为 null（不可跨端比对）
-    assert.strictEqual(r.md5Match, null);
+    // ⚠️ md5 口径（2026-12-04 P2 修复 · 全仓统一）：
+    //   md5 = **网盘声明的混淆值**；srcMd5 = 源端网盘声明值（**同口径** ⇒ 可比）；
+    //   localMd5 = **本地明文 MD5**。
+    //   ⇒ 源端↔目标端是**远端↔远端**比较（混淆确定性 ⇒ 同内容同值）⇒ 可判 true。
+    assert.strictEqual(r.md5, "obfuscated-md5", "md5 应是目标端的网盘权威混淆值");
+    assert.strictEqual(r.srcMd5, "obfuscated-md5", "srcMd5 应是源端的网盘权威混淆值");
+    assert.strictEqual(r.md5Match, true, "两端都是网盘口径 ⇒ 应能真正比对且相等");
     assert.strictEqual(r.md5Obfuscated, true);
+    assert.match(String(r.localMd5), /^[0-9a-f]{32}$/, "localMd5 应是本地明文 MD5");
 
     // 链路证据：确实走了 download + pre + finish
     const paths = server.requests.map((q) => q.path);

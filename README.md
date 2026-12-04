@@ -116,19 +116,19 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 | `transfer` | `quark transfer <url> [--pwd CODE] [--dry-run] [--yes]` | 分享转存；成功输出给出落地名字与**权威落地路径**（`savedName` / `savedPaths` / `landingDir` / `workdir`）。落地目录由夸克决定（实测是「来自：分享」），路径取自 `file/info` 的 `full_path` |
 | `search` | `quark search <keyword> [--regex\|--glob] [--fields A,B] [--limit N]` | 按名字找网盘内路径。默认走夸克原生检索；`--regex` 遍历后正则过滤（带上限）；`--glob` 支持 `*`/`?`（原生检索只支持字面量，故客户端精确过滤）；`--fields` 只输出指定字段 |
 | `ls` | `quark ls [path]` | 列目录。**单文件路径也返回该文件自身**，结果可直接喂给 `get` |
-| `get` | `quark get <path> [-o dir] [--resume] [--force] [--dry-run] [--progress]` | 分块下载（Range）+ **size 校验** + **断点续传**；输出 `size` / `verified` / `md5` / `md5Match` 与**落盘路径**。`--dry-run` 只报将要下什么、落哪；`--progress` 写 stderr。**前提是「网页版登录态」**（见「已知限制」）；直连被 CDN 拒绝时自动切浏览器腿 |
+| `get` | `quark get <path> [-o dir] [--resume] [--force] [--dry-run] [--progress]` | 分块下载（Range）+ **size 校验** + **断点续传**；输出 `size` / `verified` / `md5` / `localMd5` / `md5Match` 与**落盘路径**。`--dry-run` 只报将要下什么、落哪；`--progress` 写 stderr。**前提是「网页版登录态」**（见「已知限制」）；直连被 CDN 拒绝时自动切浏览器腿 |
 | `doctor` | `quark doctor` | 体检：配置 / 登录态 / 接口可达性。`ok=false` 时退出码非 0 |
-| `verify` | `quark verify <本地文件> [--path <网盘路径>]` | 把本地已下载的文件与网盘权威元数据（size + md5）逐项比对，输出 `verified` / `md5Match` / `md5Obfuscated` / 文件头 |
+| `verify` | `quark verify <本地文件> [--path <网盘路径>]` | 把本地已下载的文件与网盘权威元数据（size + md5）逐项比对，输出 `verified` / `md5Match` / `md5Obfuscated` / 文件头；`md5` = **网盘声明的 md5**（混淆值）、`localMd5` = **本地明文 MD5** |
 | `error` | `quark error <code>` / `quark error --list` | 离线查结构化错误码；`--list` 列出全部（23 条），`--verbose` 才附内部细节 |
 | `login` | `quark login [--qr\|--cdp] [--port N]` | 写入登录态。默认从环境变量或标准输入读（**不接受命令行明文 Cookie**）；`--qr` 扫码（**APP 会话，不能下载**）；`--cdp` 从已运行的 Chrome 调试端口抓**网页版会话**（能下载，只读且不关那个实例） |
 | `profile` | `quark profile [list|use <name>|unset]` | 列出 / 切换 / 取消 profile（Cookie 掩码）。`use` 只切到**已存在**的 profile，不存在则报错（不静默新建空 profile） |
 | `share` | `quark share set <path> [--pwd CODE] [--expire-days N] [--yes] | quark share cancel <shareId>... | quark share list` | 分享管理：建 / 取消 / 列我的分享。**顶层命令 + 三动作，缺省动作 = `list`**（与 bdp 同口径）。建分享走 `--yes` 闸门；提取码由使用者自备（`--pwd` / `QUARK_PWD`），本 CLI 不生成也不回显 |
 | `mkdir` | `quark mkdir <网盘内路径> [--yes]` | 新建目录（**幂等**：已存在返回 `exists:true`、退出码 0）。**不自动补建多级父目录** —— 父目录必须已存在 |
 | `rm` | `quark rm <路径> [...] [--yes]` | 删除（批量，逐条独立）。**默认只打印计划**，加 `--yes` 才真删；部分失败 → `ok:false` + `reason:partial-failure` + 退出码 9；拒绝删网盘根目录 |
-| `put` | `quark put <本地文件\|本地目录> [远端目录] [--yes] [--resume] [--dry-run] [--max-files N]` | 上传本地**文件或目录**（**目录会递归上传**）。夸克上传链只支持单文件，由 CLI 层遍历目录逐个上传，并按本地结构**自动创建远端子目录**；输出里每个文件都带 **size** 与校验字段（`md5`/`localMd5`/`sha1`）。走夸克表单上传（`formupload/pre` → OSS 直传 → `upload/finish`）；校验以 **size** 为准（md5 是混淆值）；拒绝上传凭证类本地文件（目录里**任一**文件命中即整体拒绝） |
+| `put` | `quark put <本地文件\|本地目录> [远端目录] [--yes] [--resume] [--dry-run] [--max-files N]` | 上传本地**文件或目录**（**目录会递归上传**）。夸克上传链只支持单文件，由 CLI 层遍历目录逐个上传，并按本地结构**自动创建远端子目录**；输出里每个文件都带 **size** 与校验字段（`md5`/`localMd5`/`sha1`）—— `md5` 是**上传后按 fid 查 `file/download` 取得的网盘声明值**（`upload/finish` 回显的那个 md5 只是本地明文的回显，不是权威值），拿不到就是 `null`。走夸克表单上传（`formupload/pre` → OSS 直传 → `upload/finish`）；校验以 **size** 为准（md5 是混淆值）；拒绝上传凭证类本地文件（目录里**任一**文件命中即整体拒绝） |
 | `recycle` | `quark recycle [list]` | 回收站列表（**只读**）。夸克只有列表端点，**不提供**清空/还原（登记为 `errno=16` 不支持） |
 | `offline` | `quark offline add <url>` | **不支持（`errno=16`）**：夸克离线端点要求浏览器端加密体（`window.encryption` 密文 + `X-U-Content-Encoding: wg`）。**两条路线均已实测证伪**：① 真实网页版登录会话的页面上下文里 `window.encryption` 既无静态定义也无运行期注入（document-start 陷阱 0 命中）；② bundle 里只有调用点、**0 个定义点**。替代路径：用夸克官方客户端 / App；或 `get` + `put` |
-| `cp` | `quark cp <src> <dstDir> [--yes] [--dry-run] [--resume]` | 复制（**单文件**）。夸克 Web 端**没有复制接口**（bundle 检索 `file/copy`、`copy_file` 均 0 命中）⇒ **组合实现**：`get` 下载到本机临时目录 → `put` 上传到目标目录。⚠️ **经本机磁盘中转**（大文件占用 ≈ 文件大小、耗时 = 下载+上传，中转文件用完即删）；源端与目标端 md5 都是**混淆值**、跨端不可比 ⇒ **校验以 size 为准** |
+| `cp` | `quark cp <src> <dstDir> [--yes] [--dry-run] [--resume]` | 复制（**单文件**）。夸克 Web 端**没有复制接口**（bundle 检索 `file/copy`、`copy_file` 均 0 命中）⇒ **组合实现**：`get` 下载到本机临时目录 → `put` 上传到目标目录。⚠️ **经本机磁盘中转**（大文件占用 ≈ 文件大小、耗时 = 下载+上传，中转文件用完即删）；源端与目标端 md5 都是**网盘声明的混淆值**（同口径 ⇒ **可比**，输出 `md5`/`srcMd5`/`md5Match`），**校验仍以 size 为准** |
 | `mv` | `quark mv <源路径> <目标目录> [--yes]` | 移动。顶层 `src`/`dst`/`op`/`renamed`/`raw`（与 bdp 同构） |
 | `rename` | `quark rename <网盘内路径> <新名字> [--yes]` | 改名（只改名字，不跨目录；跨目录用 `mv`）。**默认只预览**，加 `--yes` 才真改（与 bdp 同口径） |
 | `quota` | `quark quota` | 账号容量（总 / 已用 / 剩余 / 占比 / 会员等级）。数据来自 member 接口的 `total_capacity`/`use_capacity`（权威字节数）。夸克**不返回昵称**，故 `username` 恒为空串 |
@@ -181,6 +181,7 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
   "verified": true,
   "verifiedBy": "size",
   "md5": "…",
+  "localMd5": "…",
   "md5Match": null,
   "localPath": "D:\\downloads\\movie.bin",
   "meta": { "command": "get", "version": "0.1.0", "profile": "default", "elapsedMs": 812 }
@@ -271,10 +272,16 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 
 ## 已知限制
 
-- **md5 是混淆值**：夸克接口（`/1/clouddrive/file/download`）返回 `md5` 字段，但它**不是文件内容的明文 MD5**
-  （实测：网盘声明 `933298a4…`、文件明文 `c42e3e93…`，而字节数与文件头/尾部都证明内容完好）。
-  因此 `md5Match` 恒为 **null**（表示「未知」，不是 false）、`md5Obfuscated=true`，
-  `verified=true` 来自 **size 校验**。两个 md5 都会如实输出，供人工判断。
+- **md5 口径（全仓统一，2026-12-04 复核整改）**：
+  - `md5` = **网盘声明的 md5**（夸克 `/1/clouddrive/file/download` 给的那个值），**所有命令一致**；
+    `localMd5` = **本地文件内容的明文 MD5**。同一个字段名不再有两种含义。
+  - 夸克给的是**混淆值**，**不是**文件内容的明文 MD5（实测：网盘声明 `933298a4…`、文件明文 `c42e3e93…`，
+    而字节数与文件头/尾部都证明内容完好）⇒ `md5Match` 恒为 **null**（表示「未知」，不是 false）、
+    `md5Obfuscated=true`，`verified=true` 来自 **size 校验**。两个 md5 都会如实输出，供人工判断。
+  - ⚠️ **`upload/finish` 回显的 md5 是本地明文的回显，不是权威值**（实测两者逐字相同）——
+    网盘权威 md5 **只在 `file/download` 的条目里** ⇒ put/cp 上传后要按 fid 再查一次。
+  - **远端 ↔ 远端可比**（混淆是确定性的：同内容 ⇒ 同网盘 md5）⇒ cp 的 `md5Match` 是两端混淆值的真实比对结果；
+    不可比的只有「本地明文 md5 vs 网盘混淆 md5」这一对。
 - **路径定位靠逐段下钻**：前端 Web 端也没有「路径 → fid」的通用接口（`file/info/path_list` 在 4.6.9 bundle 里只有封装、没有调用点，
   请求体字段未确认），所以本 CLI 用 `file/sort` 逐层匹配 `file_name`。深目录会多次往返。
 - **默认数据目录在用户主目录（Windows 上是 C 盘）**：本项目要求「一切落 D 盘」，跑之前请显式指定
@@ -371,7 +378,7 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 | **退出码** | **只有 0 / 1**（失败一律 1） | 0 + **细分语义码**（1–17，见上表） | bdp 把"该不该重试/要不要人介入"放在 JSON 字段里（`severity`/`retryable`/`action`），退出码只做成功/失败二值。本 CLI **两者都给**：退出码可判定 + 字段可判定。⚠️ **注意**：bdp 的 `errno` 命名空间是**百度接口原样返回值**（`-6`/`2131`/`31045`…），与 quark 的 1–17 **不可直接映射** —— 两边只能按 `severity`/`retryable` 对齐，不能按数值对齐 |
 | **网页版会话要求** | 下载走**引擎 + dlink 直链**，用 BDUSS/STOKEN 派生的 `bdstoken`，**不依赖浏览器页面会话** | 下载直链带**鉴权回调**，回调只认**网页版登录会话**（含 HttpOnly 的 `__puus`） | 夸克侧的机制：APP 扫码会话（只有 `__pus`、没有 `__puus`）能过 API、过不了下载回调（403/412）。⚠️ **判据是 `__puus` 不是 `__pus`**（两种会话都有 `__pus`）—— 以 `doctor --json` 的 `login.sessionType`（web/app/unknown）与 `login.canDownload`（true/false/null，unknown 不猜）为准，**只有 web + canDownload=true 才放行下载路径** |
 | **整份转存** | 引擎**只支持整份**（链接里的子目录/文件选择参数会被显式拒绝） | `transfer` 也是**整份**（`pdir_save_all`） | 对齐；两边都不支持"只转存分享里的某一个文件" |
-| **md5 混淆值** | 百度返回混淆 md5，但 bdp **实现了反混淆算法**（`lib/md5.js` 的 `decryptMD5`），dedup 路径会先解密 | 夸克返回混淆 md5，**反混淆算法未公开/未实现** ⇒ `md5Match=null`、`md5Obfuscated=true`，`verified` 靠 **size** | 两家是**不同的混淆方案**。但夸克侧混淆值**内容派生且跨路径稳定**（同内容 ⇒ 同 md5）⇒ 可直接作 dedup 的**分组键**（不需要反混淆），只是**不可**用于校验下载字节 |
+| **md5 混淆值** | 百度返回混淆 md5，但 bdp **实现了反混淆算法**（`lib/md5.js` 的 `decryptMD5`），dedup 路径会先解密 | 夸克返回混淆 md5，**反混淆算法未公开/未实现** ⇒ `md5Match=null`、`md5Obfuscated=true`，`verified` 靠 **size** | 两家是**不同的混淆方案**。但夸克侧混淆值**内容派生且跨路径稳定**（同内容 ⇒ 同 md5）⇒ 可直接作 dedup 的**分组键**（不需要反混淆），只是**不可**用于校验下载字节；⚠️ 夸克侧 `md5` 字段**全仓统一为「网盘声明值」**，本地明文另放 `localMd5` |
 | `ls` 单文件 | 只列目录（返回空） | **单文件也返回该文件**（契约要求） | 契约要求（ls 的结果要能直接喂给 get） |
 | 落点 | 引擎当前工作目录 | 网盘根目录（`quark-root`） | 夸克侧 transfer 落 **save-as 目录「来自：分享」**，路径取自 `file/info` 的 `full_path` |
 | 凭据 | BDUSS/STOKEN | Cookie（`__pus`/`__puus`/…） | 网盘厂商差异 |

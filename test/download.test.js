@@ -60,14 +60,15 @@ function startFileServer(buffer, opts = {}) {
 async function fakeApi(downloadUrl, declaredSize) {
   const server = await startFakeServer((req, body, url) => {
     if (url.pathname === "/1/clouddrive/file/download") {
-      return ok([{ fid: "f1", file_name: "movie.bin", size: declaredSize, download_url: downloadUrl }]);
+      // ⚠️ 网盘声明的 md5 是**混淆值**（≠ 明文 MD5）—— 真实账号实测
+      return ok([{ fid: "f1", file_name: "movie.bin", size: declaredSize, md5: "0".repeat(32), download_url: downloadUrl }]);
     }
     return { status: 404, body: { status: 404, code: 404, message: "nope" } };
   });
   return server;
 }
 
-test("下载：size 校验 + md5 + verified", async () => {
+test("下载：size 校验 + md5/localMd5 + verified", async () => {
   const buf = crypto.randomBytes(200000);
   const fileServer = await startFileServer(buf);
   const api = await fakeApi(fileServer.url, buf.length);
@@ -84,8 +85,11 @@ test("下载：size 校验 + md5 + verified", async () => {
     assert.strictEqual(r.bytes, buf.length);
     assert.strictEqual(r.verified, true);
     assert.strictEqual(r.verifiedBy, "size");
-    assert.strictEqual(r.md5, crypto.createHash("md5").update(buf).digest("hex"));
-    assert.strictEqual(r.md5Match, null, "没有权威 md5 时应为 null（未知），不是 false");
+    // md5 口径（2026-12-04 P2 修复 · 全仓统一）：
+    //   md5 = 网盘声明的混淆值；localMd5 = 本地落盘文件的明文 MD5
+    assert.strictEqual(r.md5, "0".repeat(32), "md5 应是网盘声明值");
+    assert.strictEqual(r.localMd5, crypto.createHash("md5").update(buf).digest("hex"), "localMd5 应是本地明文 MD5");
+    assert.strictEqual(r.md5Match, null, "混淆值不可比对 ⇒ null（未知），不是 false");
     assert.ok(fs.existsSync(r.localPath));
     assert.ok(!fs.existsSync(r.localPath + ".part"), "下载完成后不应残留 .part");
     assert.strictEqual(fs.readFileSync(r.localPath).length, buf.length);

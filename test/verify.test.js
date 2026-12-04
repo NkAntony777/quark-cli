@@ -32,7 +32,10 @@ test("大小一致：verified=true（size 闸）", async () => {
     assert.strictEqual(r.verified, true);
     assert.strictEqual(r.sizeMatch, true);
     assert.strictEqual(r.size, bytes.length);
-    assert.ok(/^[0-9a-f]{32}$/.test(r.md5));
+    // md5 口径（2026-12-04 P2 修复 · 全仓统一）：
+    //   md5 = 网盘声明的混淆值；localMd5 = 本地文件的明文 MD5
+    assert.strictEqual(r.md5, crypto.createHash("md5").update(bytes).digest("hex"), "md5 应是网盘声明值");
+    assert.ok(/^[0-9a-f]{32}$/.test(r.localMd5), "localMd5 应是本地明文 MD5");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -50,7 +53,9 @@ test("有网盘 md5 时按混淆值口径：md5Match=null、md5Obfuscated=true�
     assert.strictEqual(r.md5Match, null, "混淆值不可比对 → 未知(null)，不是 false");
     assert.strictEqual(r.sizeMatch, true);
     assert.strictEqual(r.verified, true);
+    assert.strictEqual(r.md5, "0".repeat(32), "md5 应是网盘声明值");
     assert.strictEqual(r.expectedMd5, "0".repeat(32), "两个 md5 都要如实给出");
+    assert.ok(/^[0-9a-f]{32}$/.test(r.localMd5), "localMd5 应是本地明文 MD5");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -74,7 +79,9 @@ test("没有预期值时只报事实（verified=null）", async () => {
     const r = await verifyLocalFile({ localPath: p });
     assert.strictEqual(r.verified, null);
     assert.strictEqual(r.verifiedBy, "none");
-    assert.ok(/^[0-9a-f]{32}$/.test(r.md5));
+    // 没有远程参照 ⇒ md5 无从谈起（null），本地明文在 localMd5
+    assert.strictEqual(r.md5, null, "没有网盘参照时 md5 应为 null");
+    assert.ok(/^[0-9a-f]{32}$/.test(r.localMd5), "localMd5 应是本地明文 MD5");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

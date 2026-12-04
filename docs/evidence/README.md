@@ -73,7 +73,7 @@
 | `2026-12-04T03-00-00Z_write_endpoints.txt` | **写操作端点取证表**（17 个端点/方法/body/返回/错误码/出处）+ 真实账号沙箱实测（put 6 MiB 上传→下载 **md5 逐字节一致**、rm/rename/mkdir/mv、recycle 只读、share password）；含**明确「不支持」清单**（`cp`/`offline`/回收站清空还原/目录递归上传）与**上传两条路径**（`form-` vs `rapid-`）的实测发现 |
 | `2026-12-04T01-51-21Z_offline_unsupported_evidence.txt` | **offline 端点的原始响应落证**（P2d 修复）：`offline/download/parse` 与 `submit` 各两次（明文体 / 带 wg 头）共 **4 次**探测的原始响应 —— 全部 **HTTP 401 + code 31007 + `decrypt_fail`**；另含 `window.encryption` 命中计数的**订正**（实测 **4 处调用**（index.js 2 + share.js 2）、**0 处定义**，此前写的 3 处有误） |
 | `2026-12-04T03-12-00Z_batch4_audit_fixes.txt` | **第 3 批核验收尾的 5 个必修项**：P2-1 scoped build 不刷新全局新鲜度时钟（**真实账号实测**：`indexed_at` 逐毫秒不变、`state=partial`）+ P3-1 `indexPath` 脱敏 + P3-2 MCP 描述改为与实现一致（并从命令目录派生） + P3-3 证据脚本改为**可入库可复现** + P3-4 命令计数**现算**（34 = 31 + 2 + 1）+ P3-5 专用 Chrome 口径 |
-| `2026-12-04T01-55-00Z_batch3_content_endpoints.txt` | **第 3 批内容级端点取证**：预览类端点的 bundle 请求形态（11 条）+ **Range 读取实测**（含**后缀 Range** ⇒ `tail` 不下载整个文件）+ 预览端点实测（`pdf/preview` 对非 PDF 报 26001 ⇒ 按类型分流；`doc/previewnew` 只给 WPS 在线预览 ⇒ Office 正文不支持；`archive/preview_tree` 的键名是 **`file_list`** 不是 `list`）+ **md5 的真相**（混淆值，但**内容派生且跨路径稳定** ⇒ 可作 dedup 分组键）+ **批量移动实测** + 运行时能力闸门 |
+| `2026-12-04T08-17-24Z_real_account_cp_put.txt` | **真实账号**跑 put 目录递归 + cp 单文件（**整改前**的基线）：含 `put` 目录分支恒抛 ReferenceError、`cp` 在默认配置下恒被护栏拒（errno=2）、`md5` 字段跨命令语义不一致三个**实测缺陷**；文末「⑬bis 后续更正」记录这些结论后来如何被推翻 | **第 3 批内容级端点取证**：预览类端点的 bundle 请求形态（11 条）+ **Range 读取实测**（含**后缀 Range** ⇒ `tail` 不下载整个文件）+ 预览端点实测（`pdf/preview` 对非 PDF 报 26001 ⇒ 按类型分流；`doc/previewnew` 只给 WPS 在线预览 ⇒ Office 正文不支持；`archive/preview_tree` 的键名是 **`file_list`** 不是 `list`）+ **md5 的真相**（混淆值，但**内容派生且跨路径稳定** ⇒ 可作 dedup 分组键）+ **批量移动实测** + 运行时能力闸门 |
 
 ### 原始抓取（不进 git）
 
