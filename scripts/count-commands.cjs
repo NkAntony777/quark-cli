@@ -15,7 +15,29 @@ const path = require('node:path');
 const fs = require('node:fs');
 
 const REPO = path.join(__dirname, '..');
-const BDP_BIN = 'D:\\coding\\my-project\\baiduwangpan-cli\\bin\\bdp.js';
+// bdp 源码路径：
+//   ① 环境变量 QUARK_BDP_BIN 优先；
+//   ② 否则按**相对位置**推导（bdp 仓与本仓同级：<my-project>/baiduwangpan-cli）。
+// ⇒ 不写死本机绝对路径（发版前清理项），但功能不变。
+// bdp 源码路径（**不写死本机绝对路径**，但功能不变）：
+//   ① 环境变量 QUARK_BDP_BIN 优先；
+//   ② 否则从本仓位置**向上找**同级目录里的 baiduwangpan-cli ——
+//      向上找而不是固定 '../'，是因为本仓可能在 git worktree 里
+//      （worktree 会多一层 .worktrees/<name>/，固定的 '../' 会找错位置）。
+function findBdpBin() {
+  const names = ['bdp.js'];
+  let dir = REPO;
+  for (let i = 0; i < 6; i++) {
+    const hit = path.join(dir, '..', 'baiduwangpan-cli', 'bin', names[0]);
+    if (fs.existsSync(hit)) return hit;
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return path.join(REPO, '..', 'baiduwangpan-cli', 'bin', names[0]);
+}
+
+const BDP_BIN = process.env.QUARK_BDP_BIN || findBdpBin();
 
 // 夸克侧：命令目录（唯一事实来源）
 const commandsLib = require(path.join(REPO, 'lib', 'commands.js'));
@@ -32,7 +54,13 @@ if (fs.existsSync(BDP_BIN)) {
 }
 
 // 夸克侧**同名但明确不支持**的命令（errno=16；见 lib/commands.js 的 note）
-const UNSUPPORTED = ['offline', 'cp'];
+//
+// ⚠️ 口径随实现变化（2026-12-04 第 5 批）：
+//   - offline 仍**不支持**（errno=16）—— 浏览器端加密无法复现（两条路线均实测证伪）；
+//   - **cp 已不再是"不支持"** —— 夸克虽无原生复制接口，但本 CLI 用
+//     「下载 + 上传」组合实现了它（lib/copy.js）⇒ 归入"同名且能力对齐"。
+//     （实现机制不同 ≠ 能力缺失；机制差异记在 docs/gap-vs-bdp.md。）
+const UNSUPPORTED = ['offline'];
 
 const bset = new Set(bdp);
 const qset = new Set(quark);

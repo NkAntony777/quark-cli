@@ -8,8 +8,9 @@
 // 纪律：只读；access_token / refresh_token / 签名 URL 一律**不落盘**（只记存在性与长度）。
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const REPO = '<repo>';
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 process.env.QUARK_CONFIG_DIR = path.join(REPO, '.secrets');
 process.env.QUARK_HOME = path.join(REPO, '.secrets');
 

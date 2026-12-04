@@ -43,7 +43,7 @@ response_headers:
 bytes: 1111469
 sha256: 613ea7f8f97dd81b745819f6a86c6eb28f8b9dfa72fd2fa4db91170633ad88a5
 elapsed_ms: 725
-saved_to: <repo>\docs\evidence\2026-12-03T16-27-08Z_share.js
+saved_to: <REPO>/docs/evidence/2026-12-03T16-27-08Z_share.js
 
 === index.js ===
 request_url: https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.9/index.js
@@ -85,7 +85,7 @@ response_headers:
 bytes: 5886808
 sha256: 2b7edfcb64cdd6d649960f8ce02a54c257b45af3ef76a537a5d83ef33da3eb83
 elapsed_ms: 1819
-saved_to: <repo>\docs\evidence\2026-12-03T16-27-08Z_index.js
+saved_to: <REPO>/docs/evidence/2026-12-03T16-27-08Z_index.js
 
 === vendor.js ===
 request_url: https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.9/vendor.js
@@ -127,7 +127,7 @@ response_headers:
 bytes: 3604481
 sha256: 0cda6fbd5790ad8bd19cea247fb0c14f2f1fa0b909acc3f11465a72e18a567e0
 elapsed_ms: 949
-saved_to: <repo>\docs\evidence\2026-12-03T16-27-08Z_vendor.js
+saved_to: <REPO>/docs/evidence/2026-12-03T16-27-08Z_vendor.js
 
 # ===== ANONYMOUS RUNTIME PROBES (read-only, no credentials, no write ops) =====
 # probe_time_utc: 2026-12-03T16:31:28.736Z

@@ -1,6 +1,6 @@
 {
   "name": "quark-cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "夸克网盘 CLI — 分享转存 · 目录检索 · 分块下载 (Agent 友好, 与 bdp 同口径)",
   "main": "lib/index.js",
   "bin": {
@@ -31,7 +31,9 @@
     "lib/",
     "scripts/check-evidence.js"
   ],
-
-  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NkAntony777/quark-cli.git"
+  },
   "author": "Antony"
 }

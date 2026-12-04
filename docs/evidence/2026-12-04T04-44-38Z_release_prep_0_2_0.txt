@@ -1,0 +1,78 @@
+# 发版准备自检（0.2.0）
+# capture_time_utc: 2026-12-04T04:44:37.761Z
+# node: v24.20.0  platform: win32
+#
+# ⚠️ 本次**只取证**：不 npm publish、不打 tag、不建 release。
+
+## ① package.json 关键字段
+  name      : quark-cli
+  version   : 0.2.0
+  license   : MIT
+  private   : (已去掉 —— 可发布)
+  files     : ["bin/","lib/","scripts/check-evidence.js"]
+  engines   : {"node":">=22.16.0 <23.0.0 || >=24.0.0"}
+
+## ② npm pack --dry-run 产物清单
+  filename      : quark-cli-0.2.0.tgz
+  size          : 201508 B（压缩后）
+  unpackedSize  : 641347 B（解包后）
+  shasum        : ee04ddfd3956fb400e2f0e1122b8a4a42f5b7b74
+  integrity     : sha512-DuS4y6t7jbd1YEVBbBgw35tmxaBLD4RjUgaXP8IHBKXycStSEyH4g9mMu3i6uo+0DAzk7EctCf4xkrzxuGbavg==
+  total files   : 38
+  ---
+     1084 B  LICENSE
+    36511 B  README.md
+    83104 B  bin/quark.js
+    20382 B  lib/api.js
+     7780 B  lib/browser-download.js
+    14262 B  lib/browser-login.js
+    31322 B  lib/commands.js
+    10061 B  lib/config.js
+     3202 B  lib/console.js
+    33975 B  lib/content.js
+     7479 B  lib/copy.js
+    13668 B  lib/dedup.js
+     8175 B  lib/doctor.js
+    15248 B  lib/download.js
+    14546 B  lib/error-codes.js
+     1191 B  lib/file-perm.js
+    12513 B  lib/files.js
+     2560 B  lib/flags.js
+    19794 B  lib/guard.js
+     8852 B  lib/http.js
+    13379 B  lib/index-builder.js
+    33395 B  lib/index-store.js
+     1110 B  lib/index.js
+   102832 B  lib/mcp.js
+      764 B  lib/md5.js
+    22360 B  lib/organize.js
+     3304 B  lib/paths.js
+     2972 B  lib/recycle.js
+    17450 B  lib/sanitize.js
+    10502 B  lib/scan.js
+    10509 B  lib/share-manage.js
+    10294 B  lib/share.js
+     4371 B  lib/stats.js
+    23599 B  lib/upload.js
+     4753 B  lib/verify.js
+    12781 B  lib/write-ops.js
+      913 B  package.json
+    20350 B  scripts/check-evidence.js
+  ---
+
+## ③ 产物边界断言
+  [OK] 产物**不含** skills/ 、.secrets 、docs/ 、test/
+       （files 字段 = ["bin/","lib/","scripts/check-evidence.js"]）
+
+## ④ skill zip（仓库资产，不随 npm 分发）
+  path   : skills/quark-skill.zip
+  bytes  : 23138
+  sha256 : da332c444bffc485c1d93094d9ca17e0de7bf82e5adfb5cef3718410977d433b
+  复现命令: npm run build:skill
+
+## 结论
+  - 版本号 0.2.0；private 已去掉；license MIT。
+  - 发布产物只含 bin/ + lib/ + scripts/check-evidence.js（+ npm 自动带的 README/LICENSE/package.json），共 38 个文件。
+  - skills/ 与 .secrets **不在**发布产物里。
+  - ⚠️ **本次不发版**：不 npm publish、不打 tag、不建 release。
+

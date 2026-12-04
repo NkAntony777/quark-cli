@@ -3,9 +3,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 
 const BASE = 'https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.9/';
-const OUT = '<repo>\\.tmp\\bundle3';
+const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.tmp', 'bundle3');
 fs.mkdirSync(OUT, { recursive: true });
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';

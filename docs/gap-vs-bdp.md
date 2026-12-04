@@ -17,13 +17,14 @@
 |---|---|
 | bdp 顶层命令（`bin/bdp.js` 的 `cmds.*` 去重计数） | **41** |
 | quark-cli 命令（本仓 `lib/commands.js` 命令目录） | **34**（初始 9 → P1 +4 → P2 +4 → P3 +2 → 第 1+2 批 +4 → 第 3 批 +11） |
-| ├ 与 bdp **同名且能力对齐** | **31** |
-| ├ 同名但夸克侧**明确不支持**（errno=16） | **2**（`cp`、`offline`） |
+| ├ 与 bdp **同名且能力对齐** | **32** |
+| ├ 同名但夸克侧**明确不支持**（errno=16） | **1**（`offline`） |
 | └ **quark-cli 独有**（bdp 无同名命令） | **1**（`verify`） |
 | bdp 独有（夸克无对应能力，N/A） | **8**（群聊专有 7 + `shared` 1） |
-| **夸克侧无对应接口 / 明确不支持**（不是差距，是后端没有） | **6**（`cp`、`offline`、回收站清空/还原、`put` 目录递归、`share/password` 的自定义码、**`preview` 读 Office 正文**） |
+| **夸克侧无对应接口 / 明确不支持**（不是差距，是后端没有） | **4**（`offline`、回收站清空/还原、`share/password` 的自定义码、**`preview` 读 Office 正文**） |
+| **已用组合实现补上的差距**（后端无原生接口，但 CLI 层拼出等价能力） | **2**（`cp` = get+put 组合；`put` 目录递归 = CLI 层遍历 + 自动建远端子目录） |
 
-> **自检**：31 + 2 + 1 = 34 ✅（`count-commands.cjs` 会验这个等式，不自洽就退出码非 0）
+> **自检**：32 + 1 + 1 = 34 ✅（`count-commands.cjs` 会验这个等式，不自洽就退出码非 0）
 >
 > 计数口径：quark-cli 侧从 `lib/commands.js` 的命令目录取（**唯一事实来源**，
 > 分发、`--help`、`help <cmd>` 都读它），不再从 `bin/quark.js` 的 switch 里数 ——
@@ -33,8 +34,11 @@
 > （要逐文件下载抽文本），本 CLI 的索引是**文件名级**（**不下载正文**）——
 > 用户在本批明确拍板"索引做文件名级"。详见下表 G / B 组。
 >
-> ⚠️ **同名 ≠ 同义**：`cp`/`offline` 在 bdp 里是真能力，在夸克侧是**明确不支持**（errno=16），
+> ⚠️ **同名 ≠ 同义**：`offline` 在 bdp 里是真能力，在夸克侧是**明确不支持**（errno=16），
 > 所以单列一类，不混进"已对齐"。
+> ⚠️ `cp` 则相反：夸克**没有原生复制接口**，但本 CLI 已用 **get+put 组合**实现了它
+> （见下面 A 组的 `cp` 行）⇒ 计入"同名且能力对齐"，但**实现机制不同**，
+> 机制差异单列在第六节。
 
 > 计数口径：quark-cli 侧从 `lib/commands.js` 的命令目录取（**唯一事实来源**，
 > 分发、`--help`、`help <cmd>` 都读它），不再从 `bin/quark.js` 的 switch 里数 ——
@@ -124,7 +128,7 @@ du 遍历累加的字节数与 quota 的 `used` **逐字节相等**（两条独�
 
 | 夸克侧接口依据 | 状态 |
 |---|---|
-| `POST /1/clouddrive/offline/download/parse`、`/1/clouddrive/offline/download/submit`、`/1/clouddrive/offline/download/target_dir`（bundle 已见） | ❌ **实测不支持（errno=16）**：parse/submit 要求 `window.encryption` 密文 + `X-U-Content-Encoding: wg`，而该加密在 bundle 里**只有 4 处调用点、0 处定义** ⇒ CLI 无法复现。**原始响应已落证**：明文体与带 wg 头共 4 次探测全部 **HTTP 401 / code 31007 / `decrypt_fail`**（`docs/evidence/2026-12-04T01-51-21Z_offline_unsupported_evidence.txt`） |
+| `POST /1/clouddrive/offline/download/parse`、`/1/clouddrive/offline/download/submit`、`/1/clouddrive/offline/download/target_dir`（bundle 已见） | ❌ **实测不支持（errno=16）** —— **两条路线均已实测证伪**（第 5 批，2026-12-04）：<br>① **路线 A（页面上下文执行真 bundle）**：在**真实网页版登录会话**（pan.quark.cn，CDP 端口 9528）里，`window.encryption` **既无静态定义、也无运行期注入** —— 用 `Page.addScriptToEvaluateOnNewDocument` 在 document-start 装赋值陷阱，两个探针页面（`/list#/list/bt` 与分享页）**命中 0 次**；<br>② **路线 B（CLI 侧复刻算法）**：index/share/vendor 及各 chunk（4.6.9 与线上 4.6.11）里 `window.encryption` **只有调用点、0 个定义点**（`window.X=` / `defineProperty(window,"X")` / 顶层声明均为 0）；<br>③ **服务端侧**：明文体与带 wg 头的明文体共 4 次探测全部 **HTTP 401 / code 31007 / `decrypt_fail`**。<br>**⇒ 不做假实现**。替代路径：夸克官方客户端 / App；或 `quark get` + `quark put`。<br>证据：`docs/evidence/2026-12-04T01-51-21Z_offline_unsupported_evidence.txt`（服务端原始响应）+ `docs/evidence/2026-12-04T04-46-37Z_offline_encryption_probe.txt`（两条路线判定）。取证脚本 **已入库**：`scripts/evidence/probe-offline-encryption.mjs`（可复现） |
 
 ### F. 内容整理（2）：`organize` `dedup` —— ✅ **第 3 批已落地**
 
@@ -168,6 +172,116 @@ du 遍历累加的字节数与 quota 的 `used` **逐字节相等**（两条独�
 `shared`（个人版「共享给我的文件夹」）
 
 夸克没有群聊文件体系，这些**不应算作差距**。
+
+## 六、逐条行为差异与**原因**（第 5 批补齐，2026-12-04）
+
+> 目标：把「**哪里不一样**」写成「**为什么不一样、调用方该怎么应对**」——
+> 让 Agent/人拿到 bdp 的直觉时，不会把夸克侧的机制差异误判成 CLI 的缺陷。
+> bdp 侧事实来自**同级仓** `baiduwangpan-cli` 的**只读**考察
+> （`bin/bdp.js` 的 `COMMANDS` 注册表、`lib/error-codes.js`、`lib/md5.js`、
+> `lib/share-transfer.js`、`lib/pan.js`、`lib/mcp.js`）。
+
+### 6.1 退出码：bdp 只有 0/1，本 CLI 是 0 + 细分语义码
+
+| | bdp | quark-cli |
+|---|---|---|
+| 退出码 | **只有 0 / 1**（`bin/bdp.js` 失败路径统一 `exitCode = 1`；全仓搜 `return [2-9]` / `exitCode = [2-9]` **零命中**） | **0 + 细分语义码 1–17**（`lib/error-codes.js` 的 `EXIT_CODES`） |
+| 分流信息放哪 | **全在 JSON 字段**：`errno` + `errorCode{name, severity, retryable, action}` | **两处都给**：退出码（只看码就能判定）+ 同款 JSON 字段 |
+| 部分失败（批量 rm / dedup） | 退出码 **1** | 退出码 **9**（`PARTIAL_FAILURE`） |
+
+**为什么不同**：bdp 把「该不该退避重试 / 要不要人介入」放进结构化字段，退出码只做二值分流；
+本 CLI **额外**把同一信息编码进退出码，让「只看退出码、不解析 JSON」的调用方也能分流。
+
+⚠️ **两个 errno 命名空间不可直接映射**：bdp 的 errno 是**百度接口的原样返回值**
+（`-6` / `-3` / `2` / `142` / `2131` / `31045` / `31061` / `31062` / `31066` / `31090` / `31326`），
+与 quark 的 1–17 是**两套完全不同的编号** ⇒
+**跨 CLI 对照只能按 `severity` / `retryable` / `action` 对齐，不能按 errno 数值对齐**。
+（例如 bdp 的 `31066`「文件不存在」与 quark 的 `6 NOT_FOUND` 语义相近，但数值毫无关系。）
+
+### 6.2 网页版会话要求：**判据是 `__puus`，不是 `__pus`**
+
+- **bdp**：下载走**引擎 + dlink 直链**，鉴权用 BDUSS/STOKEN 派生的 `bdstoken`，
+  **不依赖浏览器页面会话**；网页 API / 群聊 API 才走 CDP 浏览器会话。
+- **quark-cli**：下载直链带**鉴权回调**，回调只认**网页版登录会话**。
+  ⚠️ **两种会话都有 `__pus`** —— 只有网页版会话**额外带 HttpOnly 的 `__puus`**。
+  ⇒ APP 扫码（UOP CAS）会话：只有 `__pus`、**没有** `__puus` ⇒ 能过 API（浏览/转存），
+  **过不了下载回调**（实测 403 `RequestDeniedByCallback` / 412）。
+- **判定口径**（勿把 `__pus` 当成「网页版专属」标记）：
+  以 `doctor --json` 的 `login.sessionType`（`web` / `app` / `unknown`）与
+  `login.canDownload`（`true` / `false` / **`null` = unknown，不猜**）为准；
+  **只有 `web` + `canDownload=true` 才放行下载路径**。
+  实现见 `lib/browser-login.js` 的 `classifySession()`。
+
+### 6.3 整份转存：两边都是**整份**，都不支持按文件转存
+
+- **bdp**：引擎只支持整份 —— 分享链接里带子目录/文件选择参数会被**显式拒绝**
+  （`FILE_SELECTION_PARAMS` 黑名单），落点是**引擎当前网盘工作目录**。
+- **quark-cli**：`transfer` 同样走**整份**（`pdir_save_all: true`），
+  落点是夸克自己的 **save-as 目录「来自：分享」**（路径取自 `file/info` 的 `full_path`，
+  不是「根目录 + 文件名」）。
+- ⇒ **能力面一致**：两边都**不能**「只转存分享里的某一个文件」。
+
+### 6.4 md5 混淆值：两家方案不同，**反混淆算法只有 bdp 有**
+
+| | bdp | quark-cli |
+|---|---|---|
+| 远端 md5 | 百度**混淆 md5**（第 10 位非 hex 字符即混淆键） | 夸克**混淆 md5** |
+| 反混淆 | ✅ **已实现**（`lib/md5.js` 的 `decryptMD5`：取混淆键 → `num ^ (15 & i)` 异或 + 四段重排；自校验失败则保守返回原值） | ❌ **未实现**（算法未公开/未逆向出） |
+| 校验用哪个 | `verified = sizeVerified || md5Verified`；但因远端 md5 常年含非 hex 字符，实际**以 size 为主** | `md5Match = null`、`md5Obfuscated = true`，**`verified` 以 size 为准** |
+| dedup 怎么用 | 先解密再比对（`lib/dedup.js`） | **不解密也能分组**：夸克混淆值**内容派生且跨路径稳定**（同内容 ⇒ 同 md5）⇒ 可直接作**分组键** |
+
+⇒ **应对**：跨厂商比对 md5 没有意义；要确认内容一致用 **size**（两边都是权威 size）；
+要判「是否重复文件」，quark-cli 的 `dedup` 靠「同 size + 同混淆 md5」分组即可。
+
+### 6.5 `offline` 离线下载：bdp 有真能力，夸克侧**明确不支持**
+
+- **bdp**：`bdp offline add <http_url> [--path /目录]` / `bdp offline list` ——
+  真能力，另有 **8 条离线任务状态错误码**（状态 0–7）。
+- **quark-cli**：`errno=16`（UNSUPPORTED）。**两条路线均已实测证伪**（第 5 批）：
+  ① 真实网页版登录会话的页面上下文里 `window.encryption` **既无静态定义也无运行期注入**
+     （document-start 赋值陷阱命中 0 次）；
+  ② bundle 里 `window.encryption` **只有调用点、0 个定义点**；
+  ③ 服务端侧明文体与带 `wg` 头一律 **401 / 31007 / `decrypt_fail`**。
+  **⇒ 不做假实现**。替代路径：夸克官方客户端 / App；或 `quark get` + `quark put`。
+
+### 6.6 `cp` 复制：bdp 是**一条原生接口**，夸克侧是**组合实现**
+
+- **bdp**：`bdp cp <src> <dst>` 走**一条原生接口**（另暴露 MCP 工具 `bdp_copy`）。
+- **quark-cli**：夸克 Web 端**没有** `/1/clouddrive/file/copy` 与 `copy_file`
+  （4.6.9 与线上 4.6.11 的 index/share/vendor 检索均 **0 命中**）⇒
+  **不假造端点**，用 **「get 下载 → put 上传」组合**实现（`lib/copy.js`）。
+- **代价与限制**（如实说明）：
+  - **经本机磁盘中转**：大文件占用 ≈ 文件大小的本地磁盘，耗时 = 下载 + 上传；
+    中转文件**用完即删**（失败也删）。
+  - **md5 跨端不可比**：源端与目标端都是夸克的混淆值 ⇒ `md5Match=null`、
+    **校验以 size 为准**。
+  - **只支持单文件**：源是目录时**明确报错**（不做部分复制的假成功）；
+    目录请用 `put` 的目录递归上传。
+  - 写闸门（`--yes`）在**任何网络请求之前**；`--dry-run` / `--resume` 与其它写操作同口径。
+
+### 6.7 MCP 工具清单里为什么**不出现** `offline` / `cp`
+
+- **bdp**：**23 个工具**，含 `bdp_copy`，**不含** `bdp_offline`（bdp 的 offline 只在 CLI）。
+- **quark-cli**：**31 个工具**，**不含** `offline`，**也不含** `cp`。
+- **理由**（两条不同理由，别混为一谈）：
+  1. **`offline` 是真没有** —— 夸克要求浏览器端加密体，CLI 无法复现（errno=16）。
+     给 Agent 一个必然失败的「能力」，比不给更糟 —— Agent 会据此规划并浪费回合。
+  2. **`cp` 是有但机制不同** —— 它是**两条真实链路的拼接**（会占用本机磁盘与带宽、
+     不是一条原生接口），语义与 bdp 的原生 copy **不等价**。
+     ⇒ 不进工具清单；但能力**确实存在**（CLI 层 `quark cp`），
+     Agent 可用 **`quark_get` + `quark_put`** 两个既有工具组合达成同一效果。
+- 两条都**不做假实现**：清单只放「能给出真实语义」的能力。
+
+### 6.8 其它口径差异（速查）
+
+| 项 | bdp | quark-cli |
+|---|---|---|
+| 目录递归上传 | `put` 无 `--recursive`（远端子目录由**引擎**创建） | **`put` 目录会递归上传**（CLI 层遍历 + 自动建远端子目录；新建目录有索引延迟，攥着 fid 往下传） |
+| 提取码输入 | `--pwd` 或链接内 `?pwd=`（**不支持**环境变量/stdin） | `--pwd`、链接内 `?pwd=`、**`QUARK_PWD` 环境变量**（只在当次进程内存里） |
+| `ls` 单文件 | 只列目录（返回空） | **单文件也返回该文件自身**（契约要求，结果可直接喂给 `get`） |
+| `rm` 默认行为 | 缺 `--yes` 直接报错 | **默认只打印计划**，加 `--yes` 才真删（更保守一档） |
+| 索引粒度 | **正文级**（逐文件下载抽文本） | **文件名级**（**不下载正文** ⇒ 零正文流量） |
+| 凭据 | BDUSS/STOKEN（写 `~/.bdp/config.json`） | Cookie（写 `<配置目录>/config.json`；掩码输出） |
 
 ## 五、建议的补齐批次（P1 已落地，其余待用户拍板）
 

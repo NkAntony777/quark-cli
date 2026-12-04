@@ -3,10 +3,11 @@
 // 验证：preview 的类型分流与实测端点一致（PDF / 压缩包 / 文本 / Office 不支持）。
 // 纪律：只读；不回显签名 URL（实现里已只报数量）。
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // ⚠️ REPO 指向**工作树**（实现在这里），但**凭据**仍在主仓的 .secrets。
 const REPO = path.dirname(new URL(import.meta.url).pathname.replace(/^\//, '')) + '\\..\\..';
-const MAIN = '<repo>';
+const MAIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 process.env.QUARK_CONFIG_DIR = path.join(MAIN, '.secrets');
 process.env.QUARK_HOME = path.join(MAIN, '.secrets');
 

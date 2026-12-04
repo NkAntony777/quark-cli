@@ -1,8 +1,9 @@
 // TEMP SCRIPT (batch3 forensics) - 在 bundle 里定位预览类端点及其请求形态。
 // 纯静态阅读：不带凭据、不发任何网盘请求。
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
-const DIR = '<repo>\\.tmp\\bundle3';
+const DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.tmp', 'bundle3');
 const files = ['index.js', 'share.js'];
 const lines = [];
 lines.push('# bundle static scan: preview / content endpoints');

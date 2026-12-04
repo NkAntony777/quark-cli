@@ -9,8 +9,9 @@
 // 本轮：等待后复查目标目录；用正确的键读 file_list；轮询 finish。
 // 另外补测：同内容不同名的两个文件，经 file/download 取到的**声明 md5** 是否相同。
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const REPO = '<repo>';
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 process.env.QUARK_CONFIG_DIR = path.join(REPO, '.secrets');
 process.env.QUARK_HOME = path.join(REPO, '.secrets');
 

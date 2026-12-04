@@ -1,6 +1,7 @@
 // TEMP SCRIPT (anonymous runtime probes) - read-only, no credentials, no writes.
 import fs from 'node:fs';
-const EV = '<repo>\\docs\\evidence';
+import { fileURLToPath } from 'node:url';
+const EV = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'docs', 'evidence');
 const STAMP = '2026-12-03T16-27-08Z';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const BASE_HDR = { 'user-agent': UA, 'accept': '*/*', 'accept-language': 'zh-CN,zh;q=0.9' };

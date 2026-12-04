@@ -19,7 +19,7 @@ $ quark doctor --json
   },
   "config": {
     "ok": true,
-    "file": "<repo>\\.secrets\\config.json",
+    "file": "<REPO>/.secrets/config.json",
     "detail": "配置可读"
   },
   "api": {
@@ -158,7 +158,7 @@ exit_code: 17
 $ quark verify <本地文件> --path /夸克网盘使用指南.pdf --json
 {
   "ok": true,
-  "localPath": "<repo>\\.tmp\\downloads\\夸克网盘使用指南.pdf",
+  "localPath": "<REPO>/.tmp/downloads/夸克网盘使用指南.pdf",
   "size": 666920,
   "md5": "c42e3e93098962fd0ac8d945f22491f5",
   "head": "255044462d312e340a25e2e3cfd30a37",

@@ -6,8 +6,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 
-const REPO = '<repo>';
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SECRETS = path.join(REPO, '.secrets');
 process.env.QUARK_CONFIG_DIR = SECRETS;
 process.env.QUARK_HOME = SECRETS;

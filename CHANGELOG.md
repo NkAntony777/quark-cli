@@ -4,6 +4,89 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.0] - 2026-12-04
+
+第 5 批：**集中更新与强化**。目标是对齐 bdp 的能力面、为发版做准备。
+（本批**未发布**：不打 tag、不建 release、不 npm publish。）
+
+### 新增
+
+- **`cp` 复制（夸克无原生复制接口 ⇒ 组合实现）**：
+  夸克 Web 端**没有** `/1/clouddrive/file/copy` 或 `copy_file`（4.6.9 与 4.6.11 的
+  index/share/vendor 检索均 **0 命中**）⇒ 本 CLI **不假造端点**，而是用
+  **「下载 + 上传」组合**实现（`lib/copy.js`）：
+  `file/download` 取直链 → 分块下载（size 校验）→ `formupload/pre` → OSS 直传 →
+  `upload/finish`。
+  - ⚠️ **经本机磁盘中转**：大文件占用 ≈ 文件大小的本地磁盘，耗时 = 下载 + 上传；
+    中转文件**用完即删**（失败也删）。
+  - 源端与目标端的 md5 都是夸克的**混淆值**，跨端不可比 ⇒ **校验以 size 为准**
+    （`md5Match` 恒为 `null`、`md5Obfuscated=true`）。
+  - 只支持**单个文件**：目录源明确报错（不做部分复制的假成功）。
+  - 写闸门（`--yes`）在**任何网络请求之前**；`--dry-run` / `--resume` 与其它写操作同口径。
+- **`put` 目录递归上传**（`lib/upload.js` 的 `uploadDirectory`）：
+  夸克的上传链只支持**单文件**，由 CLI 层遍历目录逐个上传，并按本地结构
+  **自动创建远端子目录**。
+  - ⚠️ 新建目录有**索引延迟**（实测约 4 秒才出现在 `file/sort`）——
+    实现**攥着 fid 一路往下传**（`uploadFile` 新增 `remoteDirFid`），
+    不回头按路径查（否则会误报 errno=6）。
+  - 输出里**每个文件**都带 `size` 与校验字段（`md5` / `localMd5` / `sha1`）。
+  - 护栏真正接线：目录里**任一**文件命中敏感名单 ⇒ **整体拒绝**（fail fast，一个都不传）。
+
+### 变更
+
+- **`offline` 攻坚结论：两条路线均不通 ⇒ 明确登记 errno=16（不做假实现）**：
+  夸克的 `offline/download/parse` 与 `/submit` 要求请求体是
+  **`window.encryption(...)` 的密文**（头 `X-U-Content-Encoding: wg`）。两条路线均已实测证伪：
+  1. **路线 A（页面上下文执行真 bundle）**：在**真实网页版登录会话**
+     （pan.quark.cn，CDP 端口 9528）里，`window.encryption` **既无静态定义、
+     也无运行期注入** —— 用 `Page.addScriptToEvaluateOnNewDocument` 在 document-start
+     装赋值陷阱，两个探针页面（`/list#/list/bt` 与分享页）**命中 0 次**。
+  2. **路线 B（CLI 侧复刻算法）**：`index.js` / `share.js` / `vendor.js` 及各 chunk
+     （4.6.9 与线上 4.6.11）里 `window.encryption` **只有调用点、0 个定义点**
+     （`window.X=` / `defineProperty(window,"X")` / 顶层声明均为 0）。
+  3. **服务端侧**：明文体与带 `wg` 头的明文体一律 **HTTP 401 / code 31007 / `decrypt_fail`**。
+  ⇒ 错误信息里写清**替代路径**（用夸克官方客户端 / App；`quark get` + `quark put`），
+  并给出**证据文件指针**与 `alternatives[]` 字段。
+  取证脚本 **已入库**：`scripts/evidence/probe-offline-encryption.mjs`（可复现）。
+- **能力面口径现算更新**：**34 = 32 同名对齐 + 1 同名但不支持（`offline`）+ 1 独有（`verify`）**
+  （`cp` 已从「不支持」转为「组合实现」）。口径由 `scripts/count-commands.cjs` **现算**，
+  不沿用旧值。
+- **发版准备**（**本批不发布**）：版本号 `0.1.0` → **`0.2.0`**；
+  `package.json` 去掉 `private: true`；`files` 字段确认只含
+  `bin/`、`lib/`、`scripts/check-evidence.js`（**不含** `skills/` 与任何 `.secrets`）。
+- **清掉本机绝对路径**：仓里 **39 个跟踪文件**含本机绝对路径（含 JS 字符串里的转义形态）
+  ⇒ **全部清零**。区分处理：
+  - **真实逻辑**（脚本里的 `REPO`/`MAIN`/`EV`/`DIR`/`OUT` 常量）⇒ 改成
+    **按脚本自身位置推导**（`path.resolve(__dirname, '..','..')` /
+    `fileURLToPath(import.meta.url)`），功能不变；
+  - `scripts/count-commands.cjs` 的 bdp 源码路径 ⇒ 改成**环境变量优先 + 向上找同级目录**
+    （兼容 git worktree：worktree 多一层 `.worktrees/<name>/`，固定 `'../'` 会找错位置）；
+  - **示例文案**（README / skill 文档 / `lib/paths.js` 注释）⇒ 换成**占位表述**；
+  - **测试夹具** ⇒ 换成**合成盘符路径**（`C:\synthetic-test\…`），
+    脱敏逻辑验的是同一种形态。
+
+### 修复
+
+- **`cp` 的写闸门前置**：原先 `--yes` 校验在**路径解析之后** ⇒
+  「缺 --yes」也会先打一轮接口。已移到**任何网络请求之前**（与其它写操作同口径）。
+- **`uploadFile` 的 checkpoint key 可外部指定**（`checkpointKey`）：
+  `cp` 的中转文件**每次路径都变**（临时目录），拿它当 key 会让断点续传永远命中不了
+  ⇒ 改用「源路径|目标目录|文件名」这个**跨进程稳定**的 key。
+- **`uploadFile` 的结果补 `localMd5`**：区分**本地内容 md5**（可比对）
+  与**夸克返回的混淆 md5**（不可比对）。
+
+### 测试与证据
+
+- 新增 `test/batch5-copy-upload.test.js`（**12 条**）：put 目录递归 / dry-run 不发写请求 /
+  缺 `--yes` 零请求 / 敏感文件整体拒绝 / `ensureRemoteDir` 的 `dir_init_lock=false` /
+  cp 的 get+put 链路 / cp 零请求闸门 / cp 目录源明确报错 / cp 中转文件清理 /
+  offline 的 errno=16 与证据指针 / 错误码表 / 命令目录口径。
+- 「修复前红、修复后绿」：新测试对**未修版本**（`cp` 仍是 errno=16、`put` 仍拒目录）
+  会失败；本批把两处旧断言同步改成新口径（`test/batch12-write.test.js` 的 cp 用例、
+  `test/batch4-fixes.test.js` 的计数等式 31+2+1 → 32+1+1）。
+- 新增证据：`docs/evidence/2026-12-04T04-46-37Z_offline_encryption_probe.txt`
+  （两条路线的逐项判定，含 document-start 陷阱命中数与各 bundle 的定义点统计）。
+
 ## 第 3 批核验收尾 · 5 个必修项（2026-12-04 11:12 CST，未发布）
 
 > 独立核验（mvs_0e2c672e67624b949ef54c9ecfd11d28）在 bf38b5e 上的结论是"带保留通过"，

@@ -1,7 +1,8 @@
 // TEMP SCRIPT (batch3 forensics) - 抽取预览端点的**上下文代码片段**（请求形态）。
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
-const DIR = '<repo>\\.tmp\\bundle3';
+const DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.tmp', 'bundle3');
 const s = fs.readFileSync(DIR + '\\index.js', 'utf8');
 
 const targets = [

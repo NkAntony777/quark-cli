@@ -27,6 +27,8 @@ const shareManage = require("../lib/share-manage");
 const writeOps = require("../lib/write-ops");
 const statsLib = require("../lib/stats");
 const uploadLib = require("../lib/upload");
+// cp：夸克无复制接口 ⇒ 用「下载 + 上传」组合实现（见 lib/copy.js 的说明）。
+const copyLib = require("../lib/copy");
 const recycleLib = require("../lib/recycle");
 // 正则护栏（P1 修复）：search --regex 的输入是用户给的，必须过静态检测 + 执行超时两层。
 const guard = require("../lib/guard");
@@ -1093,13 +1095,72 @@ async function cmdRename(args, ctx) {
 async function cmdPut(args, ctx) {
   const local = args.positional[0];
   if (!local) {
-    const e = new Error("缺少本地文件路径。用法: quark put <本地文件> [远端目录] [--yes]");
+    const e = new Error("缺少本地文件路径。用法: quark put <本地文件|本地目录> [远端目录] [--yes]");
     e.errno = 2;
     throw e;
   }
   const remoteDir = args.positional[1] || "/";
   const { client, cred } = makeClient(args.flags);
   assertLoggedIn(cred);
+
+  // ── 目录递归上传 ──
+  // 夸克的上传链只支持**单文件**，所以由 CLI 层遍历目录逐个上传。
+  // 语义与单文件 put 一致：--dry-run / --yes / --resume 都照常生效。
+  let isDir = false;
+  try {
+    const st = await require("node:fs").promises.stat(local);
+    isDir = st.isDirectory();
+  } catch {
+    const e = new Error("本地路径不存在：" + local);
+    e.errno = 6;
+    throw e;
+  }
+  if (isDir) {
+    const dirResult = await uploadLib.uploadDirectory({
+      client,
+      localDir: local,
+      remoteDir,
+      dryRun: toBool(args.flags["dry-run"]),
+      confirm: toBool(args.flags.yes),
+      resume: toBool(args.flags.resume),
+      stateDir: paths.homeDir(),
+      maxFiles: Number(args.flags["max-files"]) || undefined,
+      onProgress: toBool(args.flags.progress)
+        ? (p) => {
+            try {
+              process.stderr.write("[put] " + (p.bytes || 0) + "/" + (p.total || "?") + " B\n");
+            } catch { /* 忽略 */ }
+          }
+        : undefined,
+    });
+    emit(dirResult, Object.assign({}, ctx, {
+      text: (r) => {
+        if (r.dryRun) {
+          console.log("[dry-run] 将把本地目录 " + r.localDir + " 递归上传到 " + r.remoteDir + "/");
+          for (const it of r.results) {
+            console.log("  " + it.rel + "  size=" + it.size + "  md5=" + it.md5 + "（未实际上传）");
+          }
+          console.log("共 " + r.total + " 个文件，合计 " + r.bytes + " 字节。");
+          return;
+        }
+        console.log("已上传到网盘: " + r.remoteDir + "/（共 " + r.total + " 个文件，"
+          + r.succeeded + " 成功" + (r.failed ? "，" + r.failed + " 失败" : "") + "）");
+        for (const it of r.results) {
+          if (it.ok) {
+            console.log("  " + it.rel + " → " + it.remotePath
+              + "  size=" + it.size + "  md5=" + it.md5
+              + (it.resumed ? "  （断点续传：命中已完成记录，未重传）" : ""));
+          } else {
+            console.log("  " + it.rel + "  失败：" + it.error);
+          }
+        }
+        if (r.truncated) console.log("（已达遍历上限，结果被截断）");
+      },
+    }));
+    // 部分失败 ⇒ 非 0 退出码（不能把残缺结果当成功）
+    return r.failed > 0 ? 9 : 0;
+  }
+
   const result = await uploadLib.uploadFile({
     client,
     localPath: local,
@@ -1163,26 +1224,75 @@ async function cmdRecycle(args, ctx) {
 async function cmdOffline(args, ctx) {
   const action = args.positional[0] || "add";
   const e = new Error(
-    "离线下载在本 CLI 不支持（errno=16）：夸克的 offline/download/parse 与 submit 端点要求" +
-      "**浏览器端加密体**（请求头 X-U-Content-Encoding: wg + window.encryption），" +
-      "该加密在夸克 Web bundle 里只有调用点、没有可独立调用的定义，CLI 侧无法复现。" +
-      "替代路径：先用 quark get 下载，再 quark put 上传。"
+    "离线下载在本 CLI 不支持（errno=16）。" +
+      "夸克的 offline/download/parse 与 submit 端点要求**浏览器端加密体**" +
+      "（请求头 X-U-Content-Encoding: wg + 请求体为 window.encryption(...) 的密文）。" +
+      "两条路线均已实测证伪（2026-12-04，证据见 docs/evidence/" +
+      "2026-12-04T04-46-37Z_offline_encryption_probe.txt）：" +
+      "① 页面上下文路线 —— 真实网页版登录会话（pan.quark.cn）的页面里 window.encryption " +
+      "**既无静态定义、也无运行期注入**（document-start 陷阱 0 命中）⇒ 拿不到密文；" +
+      "② CLI 侧复刻路线 —— index/share/vendor 及各 chunk 里 window.encryption 只有" +
+      "**调用点、0 个定义点** ⇒ 算法不在可下载的客户端资产里。" +
+      "服务端侧同样确认：明文体与带 wg 头的明文体一律 HTTP 401 + code 31007 + decrypt_fail。" +
+      "替代路径：离线下载请用夸克官方客户端 / App；" +
+      "若只是要「把某个链接的文件存进网盘」，可先用 quark get 下载，再 quark put 上传。"
   );
   e.errno = 16;
   e.reason = "unsupported-offline";
-  e.extra = { action };
+  e.extra = {
+    action,
+    evidence: "docs/evidence/2026-12-04T04-46-37Z_offline_encryption_probe.txt",
+    alternatives: [
+      "用夸克官方客户端 / App 提交离线下载任务",
+      "quark get <网盘路径> 下载 + quark put <本地文件> <远端目录> 上传（已有文件的搬运）",
+    ],
+  };
   throw e;
 }
 
 async function cmdCp(args, ctx) {
-  const e = new Error(
-    "复制在本 CLI 不支持（errno=16）：夸克 Web 端**没有复制接口** —— bundle 里检索" +
-      "/1/clouddrive/file/copy 与 copy_file 均 0 命中。" +
-      "替代路径：quark get 下载 + quark put 上传。"
-  );
-  e.errno = 16;
-  e.reason = "unsupported-copy";
-  throw e;
+  const src = args.positional[0];
+  const dst = args.positional[1];
+  if (!src || !dst) {
+    const e = new Error("用法: quark cp <源路径> <目标目录> [--yes] [--dry-run]");
+    e.errno = 2;
+    throw e;
+  }
+  const { client, cred } = makeClient(args.flags);
+  assertLoggedIn(cred);
+  // 夸克 Web 端**没有复制接口**（bundle 里 /1/clouddrive/file/copy 与 copy_file 均 0 命中）
+  // ⇒ cp 是「下载 + 上传」的组合实现，**经本机磁盘中转**。
+  const result = await copyLib.copyPath({
+    client,
+    src,
+    dst,
+    dryRun: toBool(args.flags["dry-run"]),
+    confirm: toBool(args.flags.yes),
+    resume: toBool(args.flags.resume),
+    stateDir: paths.homeDir(),
+    onProgress: toBool(args.flags.progress)
+      ? (p) => {
+          try {
+            process.stderr.write("[cp] " + (p.bytes || 0) + "/" + (p.total || "?") + " B\n");
+          } catch { /* 忽略 */ }
+        }
+      : undefined,
+  });
+  emit(result, Object.assign({}, ctx, {
+    text: (r) => {
+      if (r.dryRun) {
+        console.log("[dry-run] 将复制 " + r.src + " → " + r.remotePath);
+        console.log("  size=" + r.size + "（未实际复制）");
+        return;
+      }
+      console.log("已复制: " + r.src + " → " + r.remotePath);
+      console.log("  fid=" + r.fid + "  size=" + r.size + "  verified=" + r.verified
+        + "（" + r.verifiedBy + "）");
+      console.log("  说明：夸克无复制接口，本次经本机中转（下载 + 上传）完成；"
+        + "md5 是混淆值不可跨端比对，校验以 size 为准。");
+    },
+  }));
+  return 0;
 }
 // ── quota / du：容量统计 ───────────────────────────────────────────────
 async function cmdQuota(args, ctx) {

@@ -3,9 +3,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 
 const BASE = 'https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.9/';
-const OUT = '<repo>\\docs\\evidence';
+const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'docs', 'evidence');
 fs.mkdirSync(OUT, { recursive: true });
 
 const TS = new Date().toISOString().replace(/[:.]/g, '-').replace('Z', 'Z');

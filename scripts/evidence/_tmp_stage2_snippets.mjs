@@ -1,6 +1,7 @@
 // TEMP SCRIPT (evidence extraction stage 2): dump raw code windows at known byte offsets + scan key markers
 import fs from 'node:fs';
-const EV = '<repo>\\docs\\evidence';
+import { fileURLToPath } from 'node:url';
+const EV = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'docs', 'evidence');
 const STAMP = '2026-12-03T16-27-08Z';
 const files = {};
 for (const n of ['share.js', 'index.js', 'vendor.js']) files[n] = fs.readFileSync(EV + '\\' + STAMP + '_' + n);

@@ -1,7 +1,8 @@
 // TEMP SCRIPT (evidence spec generator) - writes <stamp>_endpoint_spec.txt
 // Snippets are extracted VERBATIM from the downloaded bundles at the recorded byte offsets.
 import fs from 'node:fs';
-const EV = '<repo>\\docs\\evidence';
+import { fileURLToPath } from 'node:url';
+const EV = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'docs', 'evidence');
 const STAMP = '2026-12-03T16-27-08Z';
 const B = {};
 for (const n of ['share.js','index.js','vendor.js']) B[n] = fs.readFileSync(EV + '\\' + STAMP + '_' + n);

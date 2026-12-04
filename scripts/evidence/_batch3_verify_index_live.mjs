@@ -5,9 +5,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const REPO = path.dirname(new URL(import.meta.url).pathname.replace(/^\//, '')) + '\\..\\..';
-const MAIN = '<repo>';
+const MAIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CLI = path.join(REPO, 'bin', 'quark.js');
 
 function runCli(args) {

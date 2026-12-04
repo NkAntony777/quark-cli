@@ -1,6 +1,7 @@
 // TEMP SCRIPT (evidence extraction stage 1): locate endpoint path literals in bundles
 import fs from 'node:fs';
-const EV = '<repo>\\docs\\evidence';
+import { fileURLToPath } from 'node:url';
+const EV = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'docs', 'evidence');
 const STAMP = '2026-12-03T16-27-08Z';
 const bundles = ['share.js', 'index.js', 'vendor.js'].map(n => ({ name: n, buf: fs.readFileSync(EV + '\\' + STAMP + '_' + n) }));
 

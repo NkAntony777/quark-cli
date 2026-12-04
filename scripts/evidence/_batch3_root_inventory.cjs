@@ -4,7 +4,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 
 const REPO = path.join(__dirname, '..', '..');
-const MAIN = '<repo>';
+const MAIN = path.join(__dirname, '..', '..');
 const CLI = path.join(REPO, 'bin', 'quark.js');
 
 function runCli(args) {

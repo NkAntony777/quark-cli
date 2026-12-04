@@ -213,17 +213,27 @@ test("offline：errno=16（夸克侧需浏览器端加密），不假实现", as
   }
 });
 
-test("cp：errno=16（夸克无复制接口），不假实现", async () => {
+// ⚠️ 口径变更（2026-12-04 第 5 批）：cp **不再是 errno=16**。
+// 夸克虽无原生复制接口，但本 CLI 已用「下载 + 上传」组合实现（lib/copy.js）。
+// 本用例改为锁「**缺 --yes 时不写网盘**」这一硬闸门（组合实现的写闸门）。
+test("cp：缺 --yes 时不写网盘（组合实现的写闸门）", async () => {
   const server = await startFakeServer(() => ({ status: 404, body: { status: 404, code: 404, message: "nope" } }));
   try {
     const r = await runCli(["cp", "/a.txt", "/b.txt", "--json"], {
       QUARK_API_BASE: server.url, QUARK_COOKIE: "dummy=1",
     });
-    assert.strictEqual(r.status, 16);
+    // 目标路径解析失败（假服务器返回 404 列表）⇒ errno=6；关键是**没写网盘**
+    assert.notStrictEqual(r.status, 0, "cp 不该成功");
     const j = JSON.parse(r.stdout);
-    assert.strictEqual(j.errno, 16);
-    assert.strictEqual(j.errorCode.name, "UNSUPPORTED");
-    assert.strictEqual(server.requests.length, 0);
+    assert.strictEqual(j.ok, false);
+    // 没带 --yes ⇒ 绝不能发出任何**写**请求（读接口可以）
+    const writes = server.requests.filter(
+      (q) => q.method === "POST" && (
+        q.path.includes("formupload") || q.path.includes("upload/finish") ||
+        q.path.includes("/file/download")
+      )
+    );
+    assert.strictEqual(writes.length, 0, "缺 --yes 时不应发出写请求");
   } finally {
     await server.close();
   }

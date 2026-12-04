@@ -208,7 +208,9 @@ test("P2-1 CLI：scoped build 的退出码非 0 且输出标明 scoped", async (
 test("P3-1 indexPath 已进本地路径脱敏白名单", () => {
   const sanitize = require("../lib/sanitize.js");
   const out = sanitize.redactEnvelopePaths({
-    indexPath: "<repo>\\.secrets\\index\\default.db",
+    // 合成盘符路径：验证「带盘符的绝对路径会被脱敏」——
+    // 用合成值而非本机真实路径（发版前清理项：仓里不留本机绝对路径）。
+    indexPath: "C:\\synthetic-test\\quark-cli\\.secrets\\index\\default.db",
     path: "/影视/x.mp4",
   });
   assert.ok(
@@ -312,7 +314,7 @@ test("P3-3 证据文档不得引用未入库的脚本", () => {
 
 // ── P3-4：文档计数与现算脚本一致 ─────────────────────────────────────────
 
-test("P3-4 计数脚本的等式自洽（31 + 2 + 1 = 34）", () => {
+test("P3-4 计数脚本的等式自洽（32 + 1 + 1 = 34）", () => {
   const p = path.join(REPO, "scripts", "count-commands.cjs");
   assert.ok(fs.existsSync(p), "count-commands.cjs 应入库（对外数字必须现算）");
   const { execFileSync } = require("node:child_process");
@@ -326,7 +328,10 @@ test("P3-4 计数脚本的等式自洽（31 + 2 + 1 = 34）", () => {
   );
   assert.strictEqual(r.quarkOnly, 1, "quark 独有应只有 verify");
   assert.deepStrictEqual(r.lists.quarkOnly, ["verify"]);
-  assert.deepStrictEqual(r.lists.unsupported, ["cp", "offline"]);
+  // ⚠️ 口径随实现变化（2026-12-04 第 5 批）：cp 已用 get+put 组合实现 ⇒ 不再算"不支持"；
+  //     offline 仍是唯一"同名但夸克明确不支持"的命令（errno=16）。
+  assert.deepStrictEqual(r.lists.unsupported, ["offline"]);
+  assert.strictEqual(r.unsupportedSameName, 1, "同名但不支持应只有 offline（cp 已组合实现）");
 });
 
 test("P3-4 README 与 gap 文档引用同一个口径且不再互相矛盾", () => {
@@ -335,8 +340,8 @@ test("P3-4 README 与 gap 文档引用同一个口径且不再互相矛盾", () 
   // 两份都必须指向现算脚本
   assert.ok(readme.indexOf("count-commands.cjs") >= 0, "README 应引用现算脚本");
   assert.ok(gap.indexOf("count-commands.cjs") >= 0, "gap 文档应引用现算脚本");
-  // 两份都必须出现同一组数字
-  for (const n of ["34", "31", "2", "1"]) {
+  // 两份都必须出现同一组数字（口径随实现变化：2026-12-04 第 5 批 ⇒ 32 + 1 + 1 = 34）
+  for (const n of ["34", "32", "1"]) {
     assert.ok(readme.indexOf("**" + n + "**") >= 0, "README 缺数字 " + n);
     assert.ok(gap.indexOf("**" + n + "**") >= 0, "gap 缺数字 " + n);
   }

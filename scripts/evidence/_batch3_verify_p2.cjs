@@ -16,11 +16,12 @@ lines.push('');
 
 lines.push('### P2b  doctor 的 config.file 会被脱敏（信封里不出现本地路径）');
 {
-  const payload = { config: { ok: true, file: '<repo>\\.secrets\\config.json' } };
+  // 合成盘符路径（仓里不留本机绝对路径；脱敏逻辑与真实路径同形）
+  const payload = { config: { ok: true, file: 'C:\\synthetic-test\\quark-cli\\.secrets\\config.json' } };
   const out = sanitize.redactEnvelopePaths(sanitize.redactSecrets(payload));
   lines.push('  before: ' + JSON.stringify(payload.config.file));
   lines.push('  after:  ' + JSON.stringify(out.config.file));
-  lines.push('  => ' + (String(out.config.file).indexOf('coding') < 0 ? 'PASS：本地路径已脱敏' : 'FAIL：仍泄漏本地路径'));
+  lines.push('  => ' + (String(out.config.file).indexOf('synthetic-test') < 0 ? 'PASS：本地路径已脱敏' : 'FAIL：仍泄漏本地路径'));
 }
 
 lines.push('');

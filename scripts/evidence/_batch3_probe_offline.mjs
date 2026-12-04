@@ -8,8 +8,9 @@
 // 把**原始响应体**（status / code / message / req_id）记下来。
 // 纪律：URL 用合成值（不碰用户真实离线任务）；不打印 cookie；只记响应体。
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const REPO = '<repo>';
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 process.env.QUARK_CONFIG_DIR = path.join(REPO, '.secrets');
 process.env.QUARK_HOME = path.join(REPO, '.secrets');
 

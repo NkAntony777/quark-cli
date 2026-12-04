@@ -8,9 +8,10 @@
 // 纪律：只读网盘（index build 只列目录）；不打印凭据。
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const REPO = path.dirname(new URL(import.meta.url).pathname.replace(/^\//, '')) + '\\..\\..';
-const MAIN = '<repo>';
+const MAIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 // ⚠️ **必须在 require 之前**设好环境变量：
 //    lib/config.js 在**模块加载时**就把 CONFIG_DIR 定下来（const CONFIG_DIR = paths.configDir()），

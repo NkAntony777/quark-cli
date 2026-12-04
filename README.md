@@ -38,8 +38,8 @@ npm config set cache D:\npm-cache
 **方式 A · 扫码登录（本 CLI 自带）**
 
 ```powershell
-$env:QUARK_CONFIG_DIR = "<repo>\.secrets"
-node <repo>\bin\quark.js login --qr
+$env:QUARK_CONFIG_DIR = "<仓库路径>\.secrets"
+node "<仓库路径>\bin\quark.js" login --qr
 ```
 
 会弹出一个**专用 Chrome 窗口**（独立 profile，落在 D 盘，不影响你正在用的浏览器），
@@ -125,10 +125,10 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 | `share` | `quark share set <path> [--pwd CODE] [--expire-days N] [--yes] | quark share cancel <shareId>... | quark share list` | 分享管理：建 / 取消 / 列我的分享。**顶层命令 + 三动作，缺省动作 = `list`**（与 bdp 同口径）。建分享走 `--yes` 闸门；提取码由使用者自备（`--pwd` / `QUARK_PWD`），本 CLI 不生成也不回显 |
 | `mkdir` | `quark mkdir <网盘内路径> [--yes]` | 新建目录（**幂等**：已存在返回 `exists:true`、退出码 0）。**不自动补建多级父目录** —— 父目录必须已存在 |
 | `rm` | `quark rm <路径> [...] [--yes]` | 删除（批量，逐条独立）。**默认只打印计划**，加 `--yes` 才真删；部分失败 → `ok:false` + `reason:partial-failure` + 退出码 9；拒绝删网盘根目录 |
-| `put` | `quark put <本地文件> [远端目录] [--yes] [--resume] [--dry-run]` | 上传**单个**本地文件（不支持目录递归）。走夸克表单上传（`formupload/pre` → OSS 直传 → `upload/finish`）；校验以 **size** 为准（md5 是混淆值）；拒绝上传凭证类本地文件 |
+| `put` | `quark put <本地文件\|本地目录> [远端目录] [--yes] [--resume] [--dry-run] [--max-files N]` | 上传本地**文件或目录**（**目录会递归上传**）。夸克上传链只支持单文件，由 CLI 层遍历目录逐个上传，并按本地结构**自动创建远端子目录**；输出里每个文件都带 **size** 与校验字段（`md5`/`localMd5`/`sha1`）。走夸克表单上传（`formupload/pre` → OSS 直传 → `upload/finish`）；校验以 **size** 为准（md5 是混淆值）；拒绝上传凭证类本地文件（目录里**任一**文件命中即整体拒绝） |
 | `recycle` | `quark recycle [list]` | 回收站列表（**只读**）。夸克只有列表端点，**不提供**清空/还原（登记为 `errno=16` 不支持） |
-| `offline` | `quark offline add <url>` | **不支持（`errno=16`）**：夸克离线端点要求浏览器端加密体（`window.encryption`），bundle 里只有调用点无定义，CLI 无法复现 |
-| `cp` | `quark cp <src> <dst>` | **不支持（`errno=16`）**：夸克 Web 端**没有复制接口**（bundle 检索 `file/copy` 0 命中）。替代路径：`get` + `put` |
+| `offline` | `quark offline add <url>` | **不支持（`errno=16`）**：夸克离线端点要求浏览器端加密体（`window.encryption` 密文 + `X-U-Content-Encoding: wg`）。**两条路线均已实测证伪**：① 真实网页版登录会话的页面上下文里 `window.encryption` 既无静态定义也无运行期注入（document-start 陷阱 0 命中）；② bundle 里只有调用点、**0 个定义点**。替代路径：用夸克官方客户端 / App；或 `get` + `put` |
+| `cp` | `quark cp <src> <dstDir> [--yes] [--dry-run] [--resume]` | 复制（**单文件**）。夸克 Web 端**没有复制接口**（bundle 检索 `file/copy`、`copy_file` 均 0 命中）⇒ **组合实现**：`get` 下载到本机临时目录 → `put` 上传到目标目录。⚠️ **经本机磁盘中转**（大文件占用 ≈ 文件大小、耗时 = 下载+上传，中转文件用完即删）；源端与目标端 md5 都是**混淆值**、跨端不可比 ⇒ **校验以 size 为准** |
 | `mv` | `quark mv <源路径> <目标目录> [--yes]` | 移动。顶层 `src`/`dst`/`op`/`renamed`/`raw`（与 bdp 同构） |
 | `rename` | `quark rename <网盘内路径> <新名字> [--yes]` | 改名（只改名字，不跨目录；跨目录用 `mv`）。**默认只预览**，加 `--yes` 才真改（与 bdp 同口径） |
 | `quota` | `quark quota` | 账号容量（总 / 已用 / 剩余 / 占比 / 会员等级）。数据来自 member 接口的 `total_capacity`/`use_capacity`（权威字节数）。夸克**不返回昵称**，故 `username` 恒为空串 |
@@ -146,7 +146,7 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 | `ask` | `quark ask <关键词> [--limit N] [--path <前缀>]` | 检索本地索引。⚠️ 本 CLI 的索引是**文件名级** ⇒ 只能按名字/路径检索，**不能**搜正文。状态五档：**`missing`/`empty` 是「没得查」**（报错），**`stale` 结果照给**但带 note 说明来源已降级 |
 | `organize` | `quark organize [path] [--by type\|year\|source] [--layout L] [--target DIR] [--apply --yes]` | 按类型/年份/来源归类。**默认只出计划**，执行需 `--apply` **且** `--yes`（确认闸在任何网络请求之前）。同名目标自动加序号 |
 | `dedup` | `quark dedup [path] [--depth N] [--top N] [--keep K]` | 找重复文件。**只检测，不下载不删除**。两阶段：按 size 粗筛（零额外请求）→ 在 size 相同的组内按网盘声明 md5 细分。⚠️ 网盘 md5 是**混淆值**（≠ 明文 MD5）但**内容派生且跨路径稳定** ⇒ 可作分组键，**不可**用于校验下载字节 |
-| `serve` | `quark serve [--http] [--port N] [--host H] [--token-file F]` | MCP 服务器（**stdio 与 HTTP 同时提供**）。HTTP：`POST /mcp` + `GET /health`；**只认 `Authorization: Bearer`**（不支持 `?token=`）；令牌文件 **0600**（Windows 补 icacls），**令牌本体绝不回显**；默认只绑 `127.0.0.1`；跨源需 `QUARK_MCP_ALLOWED_ORIGINS` 白名单。工具清单**只含夸克真实支持的能力** —— **不含** `offline`/`cp` |
+| `serve` | `quark serve [--http] [--port N] [--host H] [--token-file F]` | MCP 服务器（**stdio 与 HTTP 同时提供**）。HTTP：`POST /mcp` + `GET /health`；**只认 `Authorization: Bearer`**（不支持 `?token=`）；令牌文件 **0600**（Windows 补 icacls），**令牌本体绝不回显**；默认只绑 `127.0.0.1`；跨源需 `QUARK_MCP_ALLOWED_ORIGINS` 白名单。工具清单**只含夸克真实支持的能力** —— **不含** `offline`（夸克侧浏览器端加密无法复现） |
 
 全局选项：`--json`（输出 JSON 信封）、`--no-meta`、`--profile NAME`、`--verbose`、`--quiet`、`--json-file`、`--help`、`--version`。
 
@@ -157,11 +157,11 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 
 | 类别 | 数 | 说明 |
 |---|---|---|
-| 与 bdp **同名且能力对齐** | **31** | 含 `index`/`ask`/`preview` 等第 3 批新增项 |
-| 同名但夸克侧**明确不支持** | **2** | `cp`、`offline`（`errno=16`，见下） |
+| 与 bdp **同名且能力对齐** | **32** | 含 `index`/`ask`/`preview` 等第 3 批新增项；`cp` 也计入（夸克无原生复制接口，但本 CLI 用 get+put **组合实现**了它） |
+| 同名但夸克侧**明确不支持** | **1** | `offline`（`errno=16`，见下） |
 | **本 CLI 独有** | **1** | `verify`（把本地已下载文件与网盘元数据逐项比对） |
 
-> 31 + 2 + 1 = 34 ✅（自检脚本会验这个等式）
+> 32 + 1 + 1 = 34 ✅（自检脚本会验这个等式）
 >
 > ⚠️ `index`/`ask` 与 bdp **同名但能力面不同**：bdp 的索引是**正文级**（逐文件下载抽文本），
 > 本 CLI 是**文件名级**（**不下载正文**）—— 用户在本批明确拍板"索引做文件名级"。
@@ -347,19 +347,39 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
   拿不到正文 ⇒ 登记为 `errno=16`（替代：`quark get` 下载后本地处理）。
 - **移动/建目录后列表有 4~6 秒索引延迟**：立刻 `ls` 看不到**不是**操作失败。
 - **`quark serve --http` 默认只绑 `127.0.0.1`**；对外暴露必须显式 `--host` 并自行加反向代理与 TLS。
-  MCP 工具清单**不含** `offline`/`cp` —— 夸克侧没有这两个能力，给 Agent 假能力比不给更糟。
+  MCP 工具清单**不含** `offline` —— 夸克侧要求浏览器端加密体，CLI 无法复现（errno=16），
+  给 Agent 假能力比不给更糟。`cp` 已用 get+put 组合实现，但它是**两条真实链路的拼接**
+  （会占用本机磁盘与带宽），不是一条原生接口 ⇒ 仍**不进 MCP 工具清单**；
+  Agent 需要复制时用 `quark_get` + `quark_put` 两个既有工具组合即可。
+- **`cp` 经本机磁盘中转**：夸克没有复制接口 ⇒ cp = 下载 + 上传。
+  大文件会占用 ≈ 文件大小的本地磁盘，耗时 = 下载 + 上传；中转文件用完即删（失败也删）。
+- **`cp` 只支持单文件**：源是目录时**明确报错**（不做部分复制的假成功）；
+  目录请用 `put` 的目录递归上传。
+- **`put` 目录递归时新建远端子目录有索引延迟**（实测约 4 秒才出现在 `file/sort`）：
+  这**不是**操作失败 —— 实现攥着 fid 往下传，不回头按路径查。
 
 ## 与 bdp 的差异（口径对齐的具体位置）
 
-| 项 | bdp | quark-cli |
-|---|---|---|
-| 信封 | 命令字段 + `meta` | 同 |
-| 失败信封 | `error` + `errno?` + `errorCode` | 同 |
-| 退出码 | 0 / 1 | 0 + 细分语义码（见上表） |
-| `ls` 单文件 | 只列目录（返回空） | **单文件也返回该文件**（契约要求） |
-| `get` 的 md5 | 混淆值，`md5Match` 可能为 null | **同样是混淆值**：`md5Match=null`、`md5Obfuscated=true`；`verified` 靠 size |
-| 落点 | 引擎当前工作目录 | 网盘根目录（`quark-root`） |
-| 凭据 | BDUSS/STOKEN | Cookie（`__pus`/`__puus`/…） |
+> 表里每一行都给出**原因**，不只是"不一样"。bdp 侧的事实来自
+> **同级仓** `baiduwangpan-cli` 的只读考察（`bin/bdp.js` / `lib/*.js`），
+> 逐条对照见 [`docs/gap-vs-bdp.md`](docs/gap-vs-bdp.md)。
+
+| 项 | bdp | quark-cli | 为什么不同 |
+|---|---|---|---|
+| 信封 | 命令字段 + `meta` | 同 | 契约对齐（netdisk-search `docs/architecture.md` §12.5） |
+| 失败信封 | `error` + `errno?` + `errorCode` | 同 | 同上 |
+| **退出码** | **只有 0 / 1**（失败一律 1） | 0 + **细分语义码**（1–17，见上表） | bdp 把"该不该重试/要不要人介入"放在 JSON 字段里（`severity`/`retryable`/`action`），退出码只做成功/失败二值。本 CLI **两者都给**：退出码可判定 + 字段可判定。⚠️ **注意**：bdp 的 `errno` 命名空间是**百度接口原样返回值**（`-6`/`2131`/`31045`…），与 quark 的 1–17 **不可直接映射** —— 两边只能按 `severity`/`retryable` 对齐，不能按数值对齐 |
+| **网页版会话要求** | 下载走**引擎 + dlink 直链**，用 BDUSS/STOKEN 派生的 `bdstoken`，**不依赖浏览器页面会话** | 下载直链带**鉴权回调**，回调只认**网页版登录会话**（含 HttpOnly 的 `__puus`） | 夸克侧的机制：APP 扫码会话（只有 `__pus`、没有 `__puus`）能过 API、过不了下载回调（403/412）。⚠️ **判据是 `__puus` 不是 `__pus`**（两种会话都有 `__pus`）—— 以 `doctor --json` 的 `login.sessionType`（web/app/unknown）与 `login.canDownload`（true/false/null，unknown 不猜）为准，**只有 web + canDownload=true 才放行下载路径** |
+| **整份转存** | 引擎**只支持整份**（链接里的子目录/文件选择参数会被显式拒绝） | `transfer` 也是**整份**（`pdir_save_all`） | 对齐；两边都不支持"只转存分享里的某一个文件" |
+| **md5 混淆值** | 百度返回混淆 md5，但 bdp **实现了反混淆算法**（`lib/md5.js` 的 `decryptMD5`），dedup 路径会先解密 | 夸克返回混淆 md5，**反混淆算法未公开/未实现** ⇒ `md5Match=null`、`md5Obfuscated=true`，`verified` 靠 **size** | 两家是**不同的混淆方案**。但夸克侧混淆值**内容派生且跨路径稳定**（同内容 ⇒ 同 md5）⇒ 可直接作 dedup 的**分组键**（不需要反混淆），只是**不可**用于校验下载字节 |
+| `ls` 单文件 | 只列目录（返回空） | **单文件也返回该文件**（契约要求） | 契约要求（ls 的结果要能直接喂给 get） |
+| 落点 | 引擎当前工作目录 | 网盘根目录（`quark-root`） | 夸克侧 transfer 落 **save-as 目录「来自：分享」**，路径取自 `file/info` 的 `full_path` |
+| 凭据 | BDUSS/STOKEN | Cookie（`__pus`/`__puus`/…） | 网盘厂商差异 |
+| **`cp` 复制** | `bdp cp <src> <dst>` 是**一条原生接口** | **组合实现**：`get` 下载 + `put` 上传，**经本机磁盘中转** | 夸克 Web 端**没有复制接口**（`file/copy`、`copy_file` 检索 0 命中）⇒ 不假造端点。代价：大文件占本机磁盘、耗时 = 下载+上传；源端与目标端 md5 都是混淆值、跨端不可比 ⇒ 校验以 size 为准；只支持单文件 |
+| **`offline` 离线下载** | bdp **有真能力**（`offline add`/`list`，共 8 条离线任务状态错误码） | **不支持（errno=16）** | 夸克要求**浏览器端加密体**（`window.encryption` 密文 + `X-U-Content-Encoding: wg`）。**两条路线均已实测证伪**：① 真实网页版登录会话的页面上下文里既无静态定义也无运行期注入；② bundle 里只有调用点、**0 个定义点**。服务端侧明文体与带 wg 头一律 **401 / 31007 / `decrypt_fail`**。⇒ **不做假实现**，替代路径：夸克官方客户端 / App，或 `get` + `put` |
+| **MCP 工具清单** | **23 个工具**，含 `bdp_copy`、不含 `bdp_offline` | **31 个工具**，**不含** `offline`；**`cp` 也不在清单里** | 清单只放**能给出真实语义**的能力。`offline` 是真没有；`cp` 虽有组合实现，但它是**两条链路的拼接**（占本机磁盘与带宽），不是一条原生接口 ⇒ 仍不进清单，Agent 用 `quark_get` + `quark_put` 组合即可 |
+| **目录递归上传** | bdp `put` 无 `--recursive` 开关（远端子目录由**引擎**创建） | `put` **目录会递归上传**（CLI 层遍历 + 自动建远端子目录） | 夸克上传链只支持单文件 ⇒ 递归必须由 CLI 层做 |
+| 提取码输入 | `--pwd` 或链接内 `?pwd=`（**不支持**环境变量/stdin） | `--pwd`、链接内 `?pwd=`、**`QUARK_PWD` 环境变量** | 环境变量只在当次进程内存里，用完即弃 —— 命令行参数会进进程列表与 shell 历史 |
 
 ## 开发与测试
 

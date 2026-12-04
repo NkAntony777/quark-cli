@@ -1,0 +1,97 @@
+# offline 加密体取证 —— 路线 A（页面上下文执行真 bundle）与路线 B（CLI 侧复刻）的判定
+# capture_time_utc: 2026-12-04T04:46:14.160Z
+# node: v24.20.0  platform: win32
+# cdp_port: 9528
+#
+# 纪律：
+#   - 密文只在内存（本脚本不落盘、不打印密文本��）；
+#   - cookie 只打印名字，不打印值；载荷为合成 magnet；
+#   - 探针页面用**新建标签页**，测完即关；用户原有标签页不动、不关闭 Chrome。
+
+## ① CDP 连接
+  cdp_browser: Chrome/158.0.8127.107
+  cdp_protocol: 1.3
+
+## ② 页面目标（只读枚举，不导航）
+  - targetId=49CB33F6AF3D00DFF9F33AC1AD1B02D6 url=https://pan.quark.cn/list#/list/all
+
+## ③ 页面上下文探测：https://pan.quark.cn/list#/list/bt
+  实际 URL      = https://pan.quark.cn/list#/list/bt
+  typeof window.encryption = undefined
+  属性描述符存在 = true
+  名字含 encrypt 的全局 = ["MediaEncryptedEvent","encryption"]
+  **运行期赋值陷阱命中 = 0 次**（无任何脚本赋值过 window.encryption）
+  加载的脚本（12）:
+    https://g.alicdn.com/AWSC/fireyejs/1.231.67/fireyejs.js
+    https://g.alicdn.com/??/sd/baxia/2.5.37/baxiaCommon.js
+    https://g.alicdn.com/secdev/sufei_data/3.9.14/index.js
+    https://g.alicdn.com/AWSC/et/1.83.41/et_f.js
+    https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.11/11.js
+    https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.11/52.js
+    https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.11/40.js
+    https://g.alicdn.com/??/AWSC/AWSC/awsc.js,/sd/baxia-entry/baxiaCommon.js
+    https://g.alicdn.com/retcode/log/log.js
+    https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.11/vendor.js
+    https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.11/index.js
+    https://at.alicdn.com/t/c/font_3307044_87dk4583uzp.js
+
+## ③ 页面上下文探测：https://pan.quark.cn/s/00000000000000000000000000000000
+  实际 URL      = https://pan.quark.cn/s/00000000000000000000000000000000#/list/share
+  typeof window.encryption = undefined
+  属性描述符存在 = true
+  名字含 encrypt 的全局 = ["MediaEncryptedEvent","encryption"]
+  **运行期赋值陷阱命中 = 0 次**（无任何脚本赋值过 window.encryption）
+  加载的脚本（13）:
+    https://g.alicdn.com/AWSC/fireyejs/1.231.67/fireyejs.js
+    https://g.alicdn.com/??/sd/baxia/2.5.37/baxiaCommon.js
+    https://g.alicdn.com/secdev/sufei_data/3.9.14/index.js
+    https://g.alicdn.com/AWSC/et/1.83.41/et_f.js
+    https://g.alicdn.com/??/AWSC/AWSC/awsc.js,/sd/baxia-entry/baxiaCommon.js
+    https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.11/15.js
+    https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.11/50.js
+    https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.11/37.js
+    https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.11/39.js
+    https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.11/34.js
+    https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.11/vendor.js
+    https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.11/share.js
+    https://at.alicdn.com/t/c/font_3307044_87dk4583uzp.js
+
+## ④ 路线 A 判定（页面上下文执行真 bundle 的 window.encryption）
+  任一探针页面上 window.encryption 是函数 = false
+  任一探针页面上捕获到运行期赋值       = false
+  ⇒ 路线 A **不通**：真实登录会话的页面上下文里根本没有 window.encryption，
+    既没有静态定义，也没有运行时注入 ⇒ CLI 拿不到浏览器端密文。
+
+## ⑤ 路线 B 判定（CLI 侧复刻算法：扫 bundle 里的定义点）
+
+  扫描口径：对每个文件统计 ——
+    (a) "encryption" 字面量命中数；
+    (b) **定义点**（window.X= / defineProperty(window,"X") / 顶层 var|let|const|function X）数。
+
+  【raw bundle (4.6.9 原始包，<REPO>/docs/evidence/raw)】
+    2026-12-03T16-27-08Z_index.js bytes=5886806   "encryption"命中=11   定义点=0 顶层声明=0
+    2026-12-03T16-27-08Z_share.js bytes=1111469   "encryption"命中=2    定义点=0 顶层声明=0
+    2026-12-03T16-27-08Z_vendor.js bytes=3604480   "encryption"命中=0    定义点=0 顶层声明=0
+
+  【线上当前版本 4.6.11（只读 GET，不入库）】
+    index.js                     bytes=5894166   "encryption"命中=11   定义点=0 顶层声明=0
+    vendor.js                    bytes=3604481   "encryption"命中=0    定义点=0 顶层声明=0
+    share.js                     bytes=1116020   "encryption"命中=2    定义点=0 顶层声明=0
+
+  ⇒ 路线 B **不通**：index/share 里 "encryption" 的命中全部是**调用点**
+    （window.encryption({...})），vendor 里 0 命中；全仓**没有任何一个定义点**
+    （window.encryption= / defineProperty / 顶层声明均为 0）⇒ CLI 侧无法复刻该算法。
+
+## 结论
+  ① 路线 A（真实登录会话的页面上下文执行真 bundle）：**不通**。
+     真实网页版会话（pan.quark.cn，CDP 端口 9528）里，
+     window.encryption 既无静态定义、也无运行期注入（document-start 陷阱 0 命中）。
+  ② 路线 B（CLI 侧复刻算法）：**不通**。
+     index.js / share.js / vendor.js 及各 chunk 里，window.encryption 只有**调用点**、
+     **0 个定义点** ⇒ 算法不在可下载的客户端资产里。
+  ③ 服务端侧证据（另见 docs/evidence/2026-12-04T01-51-21Z_offline_unsupported_evidence.txt）：
+     明文体与带 "X-U-Content-Encoding: wg" 头的明文体，一律 HTTP 401 + code 31007 + decrypt_fail。
+  ④ ⇒ quark offline add 登记 **errno=16（UNSUPPORTED）**，**不做假实现**。
+     替代路径：quark get（下载）+ quark put（上传）；
+               离线下载请用夸克官方客户端 / App。
+

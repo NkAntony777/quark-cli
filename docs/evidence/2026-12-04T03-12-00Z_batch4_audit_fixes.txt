@@ -74,7 +74,7 @@ scope: 第 3 批独立核验（mvs_0e2c672e67624b949ef54c9ecfd11d28）在 bf38b5
 ## 二、P3-1 · `indexPath` 泄漏本地绝对路径
 
 `index status/build/prune --json` 此前吐出
-`"indexPath": "D:\\coding\\…\\.secrets\\index\\cdp-probe.db"`（含盘符与用户名）。
+`"indexPath": "<盘符>\\…\\.secrets\\index\\cdp-probe.db"`（含盘符与用户名）。
 
 **修**：`lib/sanitize.js` 的 `ENVELOPE_LOCAL_PATH_KEYS` 加入 `indexPath`（键名只用于"索引库在哪"这类布局信息，
 不会误伤网盘路径 —— 网盘路径的键名是 `path`，不在名单里）。
@@ -116,9 +116,9 @@ CLI 断言 `index status --json` 的**整个信封**里没有盘符实路径。
 **实测**（扫主仓两个目录，验证脚本可用）：
 
 ```
-## <repo>\.tmp
+## <REPO>/.tmp
   扫描 0 个文件，命中 0 个
-## <repo>\.secrets
+## <REPO>/.secrets
   [命中] config.json  {"cookie 赋值":8}
   [命中] web-cookie.txt  {"cookie 赋值":8}
   扫描 1092 个文件，命中 2 个

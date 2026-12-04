@@ -199,7 +199,7 @@ quark serve --http --port 8765     # 同时提供 HTTP
 
 | 能力 | 原因 | 替代路径 |
 |:-----|:-----|:---------|
-| `quark offline add` | 夸克离线端点要求**浏览器端加密体**（`X-U-Content-Encoding: wg` + `window.encryption`），该加密在 bundle 里只有 4 处调用点、**0 处定义** ⇒ CLI 无法复现（实测明文体与 wg 头都 401/31007 `decrypt_fail`） | `quark get` + `quark put` |
+| `quark offline add` | 夸克离线端点要求**浏览器端加密体**（`X-U-Content-Encoding: wg` + `window.encryption`）。**两条路线均已实测证伪**：① 真实网页版登录会话的页面上下文里 `window.encryption` 既无静态定义也无运行期注入（document-start 陷阱 0 命中）；② bundle 里只有调用点、**0 个定义点**。服务端侧明文体与 wg 头都 401/31007 `decrypt_fail` | 夸克官方客户端 / App；或 `quark get` + `quark put` |
 | `quark cp` | 夸克 Web 端**没有复制接口**（bundle 检索 `file/copy` / `copy_file` **0 命中**） | `quark get` + `quark put` |
 | `quark recycle clear` / `restore` | 夸克只有回收站**列表**端点，没有清空/还原端点 | 手动在网页端处理 |
 | `quark preview` 读 **Office 正文**（docx/xlsx/pptx） | 夸克只给 **WPS 在线预览**（`preview_url` + 一次性 `access_token`），实测取回的是 WPS 预览器的 **HTML 页面**（57,600 字节）不是正文；该 token 属凭据、本 CLI 不落盘不回显 | `quark get` 下载后本地处理 |

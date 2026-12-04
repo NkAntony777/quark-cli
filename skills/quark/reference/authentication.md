@@ -70,8 +70,8 @@ quark login --cdp --port 9528
 - 写盘时收紧 ACL（同机其他用户读不到明文 Cookie）
 
 ```bash
-export QUARK_CONFIG_DIR="<repo>\.secrets"
-export QUARK_HOME="<repo>\.secrets"
+export QUARK_CONFIG_DIR="<仓库路径>/.secrets"
+export QUARK_HOME="<仓库路径>/.secrets"
 ```
 
 ## 关键 cookie 字段
