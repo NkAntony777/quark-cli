@@ -1,0 +1,104 @@
+# offline 端点原始响应落证（P2d 修复：给「不支持」这条事实补上可核对的响应体）
+
+capture_time_utc: 2026-12-04T01:51:21Z（本地 2026-12-04 09:51 CST）
+cli_version: 0.1.0（工作树 feat/batch3-index-mcp-content，本地提交，未发布）
+node: v24.20.0  platform: win32 x64
+
+## 为什么需要这份文件（独立核验的 P2d）
+
+独立核验指出：offline 的 401/31007 **没有原始响应落证** ——
+全仓 git grep 不到 offline 的**原始响应体**（31007 只出现在证据表格两行 + CHANGELOG:23），
+违反「每条事实指向 docs/evidence 下带时间戳的记录」的纪律。
+
+⇒ 本文件补上**逐条原始响应**（HTTP 状态 + 业务码 + 业务消息 + 完整响应体）。
+
+## 纪律
+
+- 请求用**合成**的离线任务 URL（magnet，btih 全 0），**不引用用户任何真实离线任务**。
+- **cookie 值绝不写入本文件**（只写名字）。
+- 合成占位符的字面值写成 `<SYNTHETIC>`。
+
+## 端点依据（bundle）
+
+```
+POST /1/clouddrive/offline/download/parse
+  body: window.encryption({url, fid, token, parse_mode:0, conflict_mode:4, auto_download:false})
+  head: X-U-Content-Encoding: wg
+  bundle: index.js@24462
+
+POST /1/clouddrive/offline/download/submit
+  body: window.encryption({token, entry:"download", pdir_fid, auto_select:true})
+  head: X-U-Content-Encoding: wg
+  bundle: index.js@25476
+```
+
+## `window.encryption` 的命中计数（P3e 订正）
+
+本轮实测（脚本 `_batch3_count_encryption.cjs`，对 4.6.9 的两个 bundle 逐字节统计）：
+
+    index.js  window.encryption hits = 2    assignment/def sites = 0
+    share.js  window.encryption hits = 2    assignment/def sites = 0
+    => 合计 **4 处调用点**（index.js 2 + share.js 2）、**0 处定义**
+
+⚠️ 订正：此前证据写的是「仅命中 3 处调用」。实测为 **4 处**（index.js 2 + share.js 2），
+   「0 处定义」属实。已同步订正 `docs/evidence/2026-12-04T03-00-00Z_write_endpoints.txt` 与 CHANGELOG。
+
+## 原始响应（四次探测，逐条）
+
+### A1  offline/download/parse —— 明文体（无 wg 头）
+
+    endpoint: POST /1/clouddrive/offline/download/parse
+    extra_headers: {}
+    body: {"url":"magnet:?xt=urn:btih:0000000000000000000000000000000000000000&dn=quark-cli-offline-probe","fid":"","token":"","parse_mode":0,"conflict_mode":4,"auto_download":false}
+
+    response_http_status: 401
+    business_code: 31007
+    business_message: decrypt_fail
+    mapped_errno: 3
+    cli_message: 登录态失效或缺失（HTTP 401）：夸克接口拒绝了本次请求
+
+### A2  offline/download/parse —— 带 wg 头（明文体冒充密文）
+
+    endpoint: POST /1/clouddrive/offline/download/parse
+    extra_headers: {"X-U-Content-Encoding":"wg"}
+    body: {"url":"magnet:?xt=urn:btih:0000000000000000000000000000000000000000&dn=quark-cli-offline-probe","fid":"","token":"","parse_mode":0,"conflict_mode":4,"auto_download":false}
+
+    response_http_status: 401
+    business_code: 31007
+    business_message: decrypt_fail
+    mapped_errno: 3
+    cli_message: 登录态失效或缺失（HTTP 401）：夸克接口拒绝了本次请求
+
+### A3  offline/download/submit —— 明文体
+
+    endpoint: POST /1/clouddrive/offline/download/submit
+    extra_headers: {}
+    body: {"token":"<SYNTHETIC>","entry":"download","pdir_fid":"0","auto_select":true}
+
+    response_http_status: 401
+    business_code: 31007
+    business_message: decrypt_fail
+    mapped_errno: 3
+    cli_message: 登录态失效或缺失（HTTP 401）：夸克接口拒绝了本次请求
+
+### A4  offline/download/submit —— 带 wg 头
+
+    endpoint: POST /1/clouddrive/offline/download/submit
+    extra_headers: {"X-U-Content-Encoding":"wg"}
+    body: {"token":"<SYNTHETIC>","entry":"download","pdir_fid":"0","auto_select":true}
+
+    response_http_status: 401
+    business_code: 31007
+    business_message: decrypt_fail
+    mapped_errno: 3
+    cli_message: 登录态失效或缺失（HTTP 401）：夸克接口拒绝了本次请求
+
+## 结论（可逐条核对）
+
+1. 四次探测的**原始响应**就在上面：**HTTP 401 + 业务码 31007 + `decrypt_fail`**。
+2. **明文体与带 wg 头都拒绝** ⇒ 问题不在「有没有带头」，而在「**请求体不是密文**」。
+   服务端的 `decrypt_fail` 正是解密层失败。
+3. CLI 侧无法产出 `window.encryption` 的密文：bundle 里**只有 4 处调用点、0 处定义**
+   ⇒ 该加密算法在客户端 bundle 中不可独立复现。
+4. ⇒ `quark offline add` 登记为 **errno=16（UNSUPPORTED）** 是**有据**的，不是假实现。
+   替代路径：`quark get`（下载）+ `quark put`（上传）。

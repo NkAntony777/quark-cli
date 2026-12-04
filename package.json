@@ -9,10 +9,11 @@
   "scripts": {
     "start": "node bin/quark.js",
     "test": "node --test test/*.test.js",
-    "test:evidence": "node scripts/check-evidence.js"
+    "test:evidence": "node scripts/check-evidence.js",
+    "build:skill": "node scripts/build-skill-zip.mjs"
   },
   "engines": {
-    "node": ">=22.16.0"
+    "node": ">=22.16.0 <23.0.0 || >=24.0.0"
   },
   "dependencies": {},
   "license": "MIT",
@@ -30,6 +31,7 @@
     "lib/",
     "scripts/check-evidence.js"
   ],
+
   "private": true,
   "author": "Antony"
 }

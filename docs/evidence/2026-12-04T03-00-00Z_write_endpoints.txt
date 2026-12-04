@@ -72,7 +72,7 @@ scope: 写操作全套（rm/mv/rename/mkdir/put/offline/share 管理/cp）+ recy
 | 命令 | errno | 理由（取证依据） |
 |---|---|---|
 | `quark cp` | **16** UNSUPPORTED | 夸克 Web 端**没有复制接口**：两个 bundle（share.js + index.js，约 7 MB 原文）检索 `/1/clouddrive/file/copy` 与 `copy_file` **0 命中**。替代路径：`quark get` + `quark put` |
-| `quark offline add` | **16** UNSUPPORTED | 夸克的 `offline/download/parse` 与 `submit` 要求**浏览器端加密体**（头 `X-U-Content-Encoding: wg` + `window.encryption(...)`）。该加密在 Web bundle 里**只有调用点、没有可独立调用的定义**（检索 `window.encryption` 仅命中 3 处调用，0 处定义）⇒ CLI 侧无法复现。实测：明文体与带 wg 头**都返回 401 / 31007** |
+| `quark offline add` | **16** UNSUPPORTED | 夸克的 `offline/download/parse` 与 `submit` 要求**浏览器端加密体**（头 `X-U-Content-Encoding: wg` + `window.encryption(...)`）。该加密在 Web bundle 里**只有调用点、没有可独立调用的定义**（检索 `window.encryption` 实测命中 **4 处调用**（index.js 2 + share.js 2）、**0 处定义**）⇒ CLI 侧无法复现。实测：明文体与带 wg 头**都返回 401 / 31007** |
 | `quark recycle clear` / `restore` | **16** UNSUPPORTED | 夸克只有回收站**列表**端点（`file/recycle/list`），bundle 里检索不到清空/还原端点；`file/delete` 的语义是"移入回收站"而非"从回收站删除" |
 | `quark put`（目录递归） | **16** | 夸克上传链按**单文件**设计（`formupload/pre` 的 body 是单文件的 sha1/md5/size/file_name）；本批**未实现**目录递归上传 |
 
@@ -192,21 +192,28 @@ POST /1/clouddrive/share/password { share_id }
 
 ### 4.1 网盘侧（根目录 `/`）
 
+⚠️ **数字订正（P3f，2026-12-04 第 3 批核验）**：下表原按"组"编号成 11 行，
+但**按条目数**算，根目录的探测产物是 **23 项**（不是 11 项）——
+`probe-a.txt … probe-d.txt` 是 4 个、`probe-x.txt … probe-x(7).txt` 是 8 个、
+`probe-form0/1/2.txt` 是 3 个。**组数 ≠ 条数**，别拿组数当项数对外说。
+
+根目录实测共 **29 项 = 用户自有 6 项 + 探测产物 23 项**（第 3 批又新建 1 个沙箱 ⇒ 30 项 / 24 项）。
+
 | # | 名称 | 类型 | 大小 | fid | 来源 |
 |---|---|---|---|---|---|
-| 1 | `quark-cli-selftest-2026-12-04` | 目录 | — | `e74e02…` | **本批沙箱**（含 subdir 与上传的 6 MiB 文件） |
-| 2 | `quark-cli-upload-probe.bin` | 文件 | 5 MiB | `28d513…` | 取证探测 |
-| 3 | `quark-cli-upload-probe2.bin` | 文件 | 5 MiB | `050271…` | 取证探测 |
-| 4 | `quark-cli-upload-probe3.bin` | 文件 | 5 MiB | `74d4fa…` | 取证探测 |
-| 5 | `quark-cli-upload-probe.txt` | 文件 | 4 KiB | `daef99…` | 取证探测 |
-| 6 | `probe-a.txt` … `probe-d.txt`（4 个） | 文件 | 各 1 KiB | 见名 | 取证探测 |
-| 7 | `probe-form0.txt` / `probe-form1.txt` / `probe-form2.txt` | 文件 | 各 1 KiB | 见名 | 取证探测 |
-| 8 | `probe-x.txt` … `probe-x(7).txt`（8 个） | 文件 | 各 1 KiB | 见名 | 取证探测 |
-| 9 | `quark-cli-selftest` | 目录 | — | `4290f9…` | 取证探测 |
-| 10 | `quark-cli-selftest-upload` | 目录 | — | `` | 取证探测 |
-| 11 | `quark-cli-selftest-probe` | 目录 | — | `` | 取证探测 |
+| 1 | `quark-cli-selftest-2026-12-04` | 目录 | — | `8416a5…` | **本批沙箱**（含 subdir 与上传的 6 MiB 文件） |
+| 2 | `quark-cli-upload-probe.bin` | 文件 | 5 MiB | `1601d8…` | 取证探测 |
+| 3 | `quark-cli-upload-probe2.bin` | 文件 | 5 MiB | `e74e02…` | 取证探测 |
+| 4 | `quark-cli-upload-probe3.bin` | 文件 | 5 MiB | `28d513…` | 取证探测 |
+| 5 | `quark-cli-upload-probe.txt` | 文件 | 4 KiB | `050271…` | 取证探测 |
+| 6 | `probe-a.txt` / `probe-b.txt` / `probe-c.txt` / `probe-d.txt` | 文件 | 1/1/4/64 KiB | 见名 | 取证探测（**4 项**） |
+| 7 | `probe-form0.txt` / `probe-form1.txt` / `probe-form2.txt` | 文件 | 各 1 KiB | 见名 | 取证探测（**3 项**） |
+| 8 | `probe-x.txt` / `probe-x(1).txt` … `probe-x(7).txt` | 文件 | 各 1 KiB | 见名 | 取证探测（**8 项**） |
+| 9 | `quark-cli-selftest` | 目录 | — | `74d4fa…` | 取证探测 |
+| 10 | `quark-cli-selftest-upload` | 目录 | — | `daef99…` | 取证探测 |
+| 11 | `quark-cli-selftest-probe` | 目录 | — | `4290f9…` | 取证探测 |
 
-⇒ **用户原有的数据（`来自：分享` 下 66 项、两个《驸马是个高危职业》副本、
+⇒ **用户原有的数据（`来自：分享` 下 68 项、两个《驸马是个高危职业》副本、
 `夸克网盘使用指南.*`、`夸克精选壁纸`、`来自：云收藏`）全程未被触碰。**
 
 ### 4.2 本地（D 盘）

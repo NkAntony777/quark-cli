@@ -4,14 +4,19 @@
 > 命令形态、输出信封、退出码语义与 [baiduwangpan-cli](https://github.com/NkAntony777/baiduwangpan-cli)（下称 **bdp**）同口径，
 > 契约来源见 netdisk-search 的 `docs/architecture.md` §12.5。
 
-本 CLI **只负责**：分享转存、网盘内检索、目录列举、分块下载与落盘校验。
-它**不**做：不代理下载、不镜像正文、不建网盘索引、不收集账号凭据入库。
+本 CLI **负责**：分享转存、网盘内检索、目录列举、分块下载与落盘校验、
+**免下载内容读取**（cat/head/tail/grep/peek/preview）、**本地文件名级索引与问答**、
+**内容整理计划**（organize/dedup）、**MCP 服务端**（stdio + HTTP）。
+它**不**做：不代理下载、**不镜像正文**（索引与内容读取都只取必要的字节）、
+**不建网盘全文索引**（索引只到文件名级）、不收集账号凭据入库。
 
 ---
 
 ## 安装
 
-要求 **Node.js ≥ 22.16**（本仓库在 Node 24.20 上验证）。
+要求 **Node.js ≥ 22.16（22.x）或 ≥ 24**（本仓库在 Node 24.20 上验证）。
+⚠️ **Node 23.x 整条线都没有 FTS5** —— `quark index` / `quark ask` 依赖内置 SQLite 的 FTS5，
+在 23.x 上会明确报 `[FTS5_UNSUPPORTED]`（其余命令不受影响）。
 
 ```powershell
 # 从源码跑
@@ -111,13 +116,26 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 | `whoami` | `quark whoami` | 当前登录态、profile 与账号信息（会员等级 / 容量）。凭证明文永不出现 |
 | `config` | `quark config | quark config --set <key> <value>` | 查看配置 / 改可写项（`userAgent` / `apiBase` / `activeProfile`）。**凭据类键拒绝 `--set`**，必须走 `quark login` |
 | `help` | `quark help [command]` | 总览 / 单命令详情页（NOTE → USAGE → OPTIONS → EXAMPLES）。`quark <cmd> --help` 等价于 `quark help <cmd>` |
+| `cat` | `quark cat <网盘内路径> [--max-bytes N]` | 读文件正文。走 Range **只取头部字节**（默认上限 1 MiB），**不下载整个文件**。自动判定 UTF-8 / GBK / GB18030 并报告实际编码。**二进制文件报错**而不是返回乱码 |
+| `head` | `quark head <网盘内路径> [-n N]` | 看开头若干行（默认 20）。只取头部字节 |
+| `tail` | `quark tail <网盘内路径> [-n N]` | 看末尾若干行（默认 20）。走**后缀 Range**（`bytes=-N`），**不下载整个文件** |
+| `grep` | `quark grep <模式> <网盘内路径> [--regex] [--ignore-case]` | 在正文里按行检索（给出行号）。`--regex` **必须过 ReDoS 护栏**（静态检测 + worker 2 秒硬超时），危险正则报 `errno=2` 且 `reason` 可判定 |
+| `peek` | `quark peek <网盘内路径>` | 元信息（大小 / 类型 / 编码 / 网盘 md5）+ 前 10 行预览 |
+| `preview` | `quark preview <网盘内路径>` | 多类型预览：**PDF** → 页数/页面尺寸/页面图数量（服务端渲染）；**压缩包** → **成员列表**（不下载整个包）；**文本** → 正文片段。⚠️ **Office 正文不支持**（`errno=16`）：夸克只给 WPS 在线预览（HTML 预览器），拿不到正文 |
+| `index` | `quark index build [path] \| quark index status \| quark index prune [path]` | 本地索引（**文件名级**：只存路径/名字/大小/时间/扩展名，**不下载正文** ⇒ 零正文流量）。中文按**二元分词**（索引侧补单字）。索引落**配置目录**的 `index/`，按 profile 隔离，**不进仓库**。新鲜度 7 天，`index status` / `ask` / `doctor` **三处同源** |
+| `ask` | `quark ask <关键词> [--limit N] [--path <前缀>]` | 检索本地索引。⚠️ 本 CLI 的索引是**文件名级** ⇒ 只能按名字/路径检索，**不能**搜正文。状态五档：**`missing`/`empty` 是「没得查」**（报错），**`stale` 结果照给**但带 note 说明来源已降级 |
+| `organize` | `quark organize [path] [--by type\|year\|source] [--layout L] [--target DIR] [--apply --yes]` | 按类型/年份/来源归类。**默认只出计划**，执行需 `--apply` **且** `--yes`（确认闸在任何网络请求之前）。同名目标自动加序号 |
+| `dedup` | `quark dedup [path] [--depth N] [--top N] [--keep K]` | 找重复文件。**只检测，不下载不删除**。两阶段：按 size 粗筛（零额外请求）→ 在 size 相同的组内按网盘声明 md5 细分。⚠️ 网盘 md5 是**混淆值**（≠ 明文 MD5）但**内容派生且跨路径稳定** ⇒ 可作分组键，**不可**用于校验下载字节 |
+| `serve` | `quark serve [--http] [--port N] [--host H] [--token-file F]` | MCP 服务器（**stdio 与 HTTP 同时提供**）。HTTP：`POST /mcp` + `GET /health`；**只认 `Authorization: Bearer`**（不支持 `?token=`）；令牌文件 **0600**（Windows 补 icacls），**令牌本体绝不回显**；默认只绑 `127.0.0.1`；跨源需 `QUARK_MCP_ALLOWED_ORIGINS` 白名单。工具清单**只含夸克真实支持的能力** —— **不含** `offline`/`cp` |
 
 全局选项：`--json`（输出 JSON 信封）、`--no-meta`、`--profile NAME`、`--verbose`、`--quiet`、`--json-file`、`--help`、`--version`。
 
 > 命令目录（`lib/commands.js`）是**唯一事实来源**：分发、`--help`、`help <cmd>` 读同一份，
 > 不会再出现"帮助里写了、代码里没有"的选项。
 
-当前共 **19** 条命令（与 bdp 同名同义的 **18** 条 + 本 CLI 独有的 `verify`），
+当前共 **34** 条命令（与 bdp 同名同义的 **18** 条 + 本 CLI 独有的 **16** 条：
+`verify`、`index`、`ask`、`cat`、`head`、`tail`、`grep`、`peek`、`preview`、
+`organize`、`dedup`、`serve`、`recycle`、`share`、`quota`、`du`），
 逐条对照见 [`docs/gap-vs-bdp.md`](docs/gap-vs-bdp.md)。
 
 ## 输出信封
@@ -285,6 +303,19 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
   要下载用 `quark login --cdp --port <端口>`：从**已登录网页版**的 Chrome 调试端口抓会话
   （**只读**，且**不关闭**那个实例）。
 - **`du` 不是磁盘占用**：是各文件 `size` 之和（夸克的 size 是文件字节数，目录 size 为 0）。
+- **本地索引是「文件名级」的**：只索引路径 / 名字 / 大小 / 时间 / 扩展名，**不下载正文**。
+  ⇒ `quark ask` 只能回答"哪些文件的名字像这个"，**不能**回答"文件里写了什么"。
+  要搜正文内容，用 `quark grep`（单个文件）或 `quark get` 下载后本地处理。
+- **索引新鲜度 7 天，且判定只有一处**：`index status` / `ask` / `doctor` 都走 `lib/index-store.js` 的
+  `indexHealth()`。**残缺构建不刷新新鲜度**，全失败构建**什么都不写** ——
+  否则"749 小时没更新的老索引"会被一次失败构建刷成"0 小时"。
+- **`preview` 不承诺抽 PDF 文字层**：夸克的服务端预览给的是**页面渲染信息**（页数、页面图）；
+  该 PDF 的 `avg_text_length=0`（扫描件、无文本层）⇒ 需要文字请 `quark get` 后本地 OCR。
+- **`preview` 读不了 Office 正文**：夸克只给 WPS 在线预览（HTML 预览器 + 一次性 token），
+  拿不到正文 ⇒ 登记为 `errno=16`（替代：`quark get` 下载后本地处理）。
+- **移动/建目录后列表有 4~6 秒索引延迟**：立刻 `ls` 看不到**不是**操作失败。
+- **`quark serve --http` 默认只绑 `127.0.0.1`**；对外暴露必须显式 `--host` 并自行加反向代理与 TLS。
+  MCP 工具清单**不含** `offline`/`cp` —— 夸克侧没有这两个能力，给 Agent 假能力比不给更糟。
 
 ## 与 bdp 的差异（口径对齐的具体位置）
 

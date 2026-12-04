@@ -118,6 +118,31 @@ bdp 同款口径：主下载分支的 JSON 信封保留 `localPath` 原值，
 （bdp 侧实测 `new RegExp("(a|a)*b").test("a".repeat(50)+"c")` 耗时 **87 秒**）。
 可达路径真实存在：`quark search --regex` 的输入是**远端文件名**。
 
+> ⚠️ **⚠️ 一处口径订正（2026-12-04 第 3 批，独立核验发现）**
+> 
+> 上表写的这三条正则护栏，在**本批交付时只是"定义了、没有调用点"** ——
+> `lib/guard.js` 里的 `safeUserRegExp` / `testUserRegExpSync` 全仓只有定义与测试，
+> **没有任何命令路径调用它们**；而 `quark search --regex` 走的是 `lib/files.js` 的
+> `new RegExp(keyword,"i")` 直连。
+> 
+> ⇒ 实测 `quark search "(a|a)*b" --regex` **exit 0、返回 18 条结果**，本该被 errno=2 拦下。
+> ⇒ **本表当时描述的是"打算有"的防护，不是"真的有"的防护** —— 属于假绿灯，本记录在此订正。
+> 
+> **第 3 批已修**（2026-12-04）：护栏接进命令路径 —
+>   · `lib/files.js` 的 regex 分支：编译前过 `safeUserRegExp`（静态），匹配在
+>     `testUserRegExpBatchSync`（**一个 worker 处理整批**）里跑，带硬超时；
+>   · `bin/quark.js` 的 `cmdSearch` 与 `cmdGrep`：**在登录检查之前**校验正则
+>     （参数错要先于远端副作用报出来，否则"未登录"会盖住真正的原因）；
+>   · `lib/content.js` 的 `grep --regex` 同样过这两道闸。
+> 
+> 修复前后的实测对比见 `scripts/evidence/_batch3_demo_red_green.cjs`：
+> 同一危险样例，**旧写法实测 95,347 ms**（51 字符输入），**修复后 exit 2 + errno=2**（毫秒级）。
+> 同时**下载写盘护栏**（`assertSafeLocalWrite`）也是同一批补上的调用点 ——
+> 本表的"拒绝写入凭证类本地路径"此前同样只是定义、没有接入下载路径。
+> 
+> **教训**：能力表要区分"**已实现的**"与"**已定义待接入的**"。本文件是记录当时的交付，
+> 订正以本段为准（不改动历史描述，避免伪造"当时就做对了"）。
+
 ## 3. C 组：下载会话口径
 
 ### 3.1 会话类型判定（`lib/browser-login.js` 的 `classifySession`）
@@ -236,7 +261,7 @@ exit=0
 |---|---|---|
 | 网盘 | —— | **无**（本批只做只读远端调用：doctor / ls / error / profile） |
 | 本地配置 | `.secrets/config.json` 的 `cdp-probe` profile（`login --cdp` 的测试产物） | **已删除**（只删这一个，`default` 的 cookie 完好） |
-| 本地配置 | `.secrets/config.json` 的 `default` profile | **未改动**（复核：doctor 正常、根目录 5 项） |
+| 本地配置 | `.secrets/config.json` 的 `default` profile | **未改动**（复核：doctor 正常；根目录项数见 `2026-12-04T03-00-00Z_write_endpoints.txt` §4.1 —— **29 项 = 用户自有 6 + 探测产物 23**，别拿"组数"当项数） |
 | 专用 Chrome | 端口 9528，pid 33636 | **未关闭**（抓取前后同一进程） |
 
 ## 7. 仍然成立的限制

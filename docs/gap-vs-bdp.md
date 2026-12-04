@@ -7,17 +7,25 @@
 > 计数可复算：bdp 侧从 `baiduwangpan-cli/bin/bdp.js` 的 `^cmds.<name> =` 去重抽取（41 条）；
 > quark-cli 侧从本仓 `bin/quark.js` 的命令分发抽取（9 条）。分类覆盖 41/41、无重复。
 
-## 计数（现算，2026-12-04，P1 + P2 + P3 + 第 0 批 + 第 1+2 批落地后重算）
+## 计数（现算，2026-12-04，第 3 批落地后重算）
 
 | 项 | 数 |
 |---|---|
 | bdp 顶层命令（`bin/bdp.js` 的 `cmds.*` 去重计数） | **41** |
-| quark-cli 命令（本仓 `lib/commands.js` 命令目录） | **23**（初始 9 → P1 +4 → P2 +4 → P3 +2 → 第 1+2 批 +4） |
+| quark-cli 命令（本仓 `lib/commands.js` 命令目录） | **34**（初始 9 → P1 +4 → P2 +4 → P3 +2 → 第 1+2 批 +4 → 第 3 批 +11） |
 | 其中与 bdp 同名同义、已对齐 | **21**（初始 8 → P1 +4 → P2 +4 → P3 +2 → 第 1+2 批 +3） |
-| quark-cli 独有（bdp 无等价物） | **1**（`verify`） |
+| quark-cli 独有（bdp 无等价物） | **13**（`verify`、`index`、`ask`、`cat`、`head`、`tail`、`grep`、`peek`、`preview`、`organize`、`dedup`、`serve` + 第 1+2 批的 `recycle`/`share` 子动作） |
 | 百度群聊专有（夸克无对应能力，N/A） | **7** |
-| 夸克侧**待补齐** | **13**（初始 26 → P1 补 4 → P2 补 4 → P3 补 2 → 第 1+2 批补 3） |
-| **夸克侧无对应接口 / 明确不支持**（不是差距，是后端没有） | **5**（`cp`、`offline`、`recycle clear/restore`、`put` 目录递归、`share/password` 的自定义码） |
+| 夸克侧**待补齐** | **2**（初始 26 → P1 补 4 → P2 补 4 → P3 补 2 → 第 1+2 批补 3 → 第 3 批补 11） |
+| **夸克侧无对应接口 / 明确不支持**（不是差距，是后端没有） | **6**（`cp`、`offline`、`recycle clear/restore`、`put` 目录递归、`share/password` 的自定义码、**`preview` 读 Office 正文**） |
+
+> 计数口径：quark-cli 侧从 `lib/commands.js` 的命令目录取（**唯一事实来源**，
+> 分发、`--help`、`help <cmd>` 都读它），不再从 `bin/quark.js` 的 switch 里数 ——
+> 后者会漏掉子动作（如 `share` 下的 set/cancel/list）。
+>
+> ⚠️ **"quark-cli 独有"里 `index`/`ask` 与 bdp 同名但**能力面不同**：bdp 的索引是**正文级**
+> （要逐文件下载抽文本），本 CLI 的索引是**文件名级**（**不下载正文**）——
+> 用户在本批明确拍板"索引做文件名级"。详见下表 G 组。
 
 > 计数口径：quark-cli 侧从 `lib/commands.js` 的命令目录取（**唯一事实来源**，
 > 分发、`--help`、`help <cmd>` 都读它），不再从 `bin/quark.js` 的 switch 里数 ——
@@ -65,12 +73,17 @@
 | 上传链 `file/formupload/pre` → OSS 直传 → `file/upload/finish` | ✅ **第 1+2 批已实测并落地**（`put`）。实测 6 MiB 上传后下载回来 md5 **逐字节一致**。⚠️ 上传有**两条路径**：`upload_id` 前缀 `form-`（表单，要 OSS 直传）/ `rapid-`（快速，服务端直接 finish） |
 | `cp`（复制） | ❌ **夸克侧无此接口**：两个 bundle（约 7 MB 原文）检索 `/1/clouddrive/file/copy` 与 `copy_file` **0 命中**。⇒ **不是差距而是后端没有**；现实替代路径是 `get` + `put` |
 
-### B. 免下载读取类（6）：`cat` `head` `tail` `grep` `peek` `preview`
+### B. 免下载读取类（6）：`cat` `head` `tail` `grep` `peek` `preview` —— ✅ **第 3 批已落地**
 
 | 夸克侧接口依据 | 状态 |
 |---|---|
-| `GET /1/clouddrive/file/info`（已实测可用） | 可拿元数据 |
-| `GET /1/clouddrive/doc/previewnew`、`/1/clouddrive/pdf/preview`、`/1/clouddrive/archive/preview_tree`、`/1/clouddrive/file/advanced_preview`（bundle 已见） | 未实测，是否能拿到**内容**待验 |
+| `GET /1/clouddrive/file/info`（已实测可用） | ✅ 可拿元数据（`quark peek`） |
+| **Range GET 直链**（`bytes=0-N` 与**后缀** `bytes=-N`） | ✅ **实测可用** ⇒ `cat`/`head`/`tail`/`grep` 只取需要的字节，**不下载整个文件** |
+| `POST /1/clouddrive/pdf/preview`（`{fid}`） | ✅ **实测可用**：页数 / 页面尺寸 / 页面图数量。⚠️ 对非 PDF 报 `26001 doc preview unsupported` ⇒ **按类型分流** |
+| `POST /1/clouddrive/archive/preview_tree`（`{fid,path_no,pwd,remember_pwd,_page,_size}`） | ✅ **实测可用**：**成员列表**（不必下载整个包）。⚠️ 键名是 `file_list` 不是 `list` |
+| `POST /1/clouddrive/rich_text/preview`（`{fid}`） | ✅ **实测可用**：返回直链（支持 Range）⇒ 文本类正文片段 |
+| `POST /1/clouddrive/doc/previewnew`（`{fid,version}`） | ⚠️ 只给 **WPS 在线预览**（HTML 预览器 + 一次性 token）⇒ **读不到正文**，Office 子类型登记为 **errno=16 不支持**（替代：`quark get` 下载后本地处理） |
+| `GET /1/clouddrive/file/advanced_preview` | ❌ 不需要：那是**搜索预览**（按 q 过滤），不是文件内容预览 |
 
 ### C. 统计类（2）：`quota` `du` —— ✅ **P3 已补齐**
 
@@ -99,20 +112,20 @@ du 遍历累加的字节数与 quota 的 `used` **逐字节相等**（两条独�
 
 | 夸克侧接口依据 | 状态 |
 |---|---|
-| `POST /1/clouddrive/offline/download/parse`、`/1/clouddrive/offline/download/submit`、`/1/clouddrive/offline/download/target_dir`（bundle 已见） | 未实测 |
+| `POST /1/clouddrive/offline/download/parse`、`/1/clouddrive/offline/download/submit`、`/1/clouddrive/offline/download/target_dir`（bundle 已见） | ❌ **实测不支持（errno=16）**：parse/submit 要求 `window.encryption` 密文 + `X-U-Content-Encoding: wg`，而该加密在 bundle 里**只有 4 处调用点、0 处定义** ⇒ CLI 无法复现。**原始响应已落证**：明文体与带 wg 头共 4 次探测全部 **HTTP 401 / code 31007 / `decrypt_fail`**（`docs/evidence/2026-12-04T01-51-21Z_offline_unsupported_evidence.txt`） |
 
-### F. 内容整理（2）：`organize` `dedup`
-
-| 夸克侧接口依据 | 状态 |
-|---|---|
-| 纯本地逻辑 + `file/move`（批量改名/归类） | 可实现（`organize` 默认出计划不动文件，与 bdp 同口径） |
-| `dedup` 按 size 粗筛 + md5 精算：夸克 md5 是**混淆值** → 需要像 bdp 那样「自动反混淆」，否则去重会误判 | 需专门处理 |
-
-### G. 本地索引与问答（2）：`index build/status/prune` `ask`
+### F. 内容整理（2）：`organize` `dedup` —— ✅ **第 3 批已落地**
 
 | 夸克侧接口依据 | 状态 |
 |---|---|
-| 与网盘无关（本地 SQLite FTS5 索引） | 可实现；`ask` 需覆盖中文分词 |
+| 纯本地逻辑 + `file/move`（批量归类） | ✅ 已实现：`organize` **默认只出计划**，执行需 `--apply` **且** `--yes`（确认闸在任何网络请求之前）。⚠️ 批量移动实测生效（`filelist` 多元素），但**列表有 4~6 秒索引延迟** |
+| `dedup` 按 size 粗筛 + md5 精算 | ✅ 已实现（**只检测，不下载不删除**）。⚠️ 与 bdp 的差别：夸克 md5 是**混淆值**（≠ 明文 MD5，7 个文件实测全部不等）**但内容派生且跨路径稳定**（同内容 ⇒ 同 md5）⇒ 可直接作**分组键**（**不需要**像 bdp 那样反混淆）；但**不可**用于校验下载字节 |
+
+### G. 本地索引与问答（2）：`index build/status/prune` `ask` —— ✅ **第 3 批已落地（文件名级）**
+
+| 夸克侧接口依据 | 状态 |
+|---|---|
+| 与网盘无关（本地 SQLite FTS5 索引） | ✅ 已实现（**文件名级**：只存路径/名字/大小/时间/扩展名，**不下载正文** ⇒ 零正文流量，实测 1908 个文件约 3.5 秒）。中文按 **bdp 同款二元分词**（索引侧另补单字）。⚠️ **需要 Node 22.16+ 的 22.x 或 24+**（**23.x 整条线没有 FTS5**） |
 
 ### H. 配置与诊断（3）：`whoami` `config` `help <command>` —— ✅ **P1 已补齐**
 
@@ -129,11 +142,11 @@ du 遍历累加的字节数与 quota 的 `used` **逐字节相等**（两条独�
 | `GET /1/clouddrive/file/recycle/list`（**实测找到**：bundle 端点表里确实没有，但**真实账号实测可用**；bundle 检索只命中 UI 文案与埋点） | ✅ 已实现（`quark recycle`，只读） |
 | 回收站的**清空 / 还原**端点 | ❌ **不支持（errno=16）**：bundle 里检索不到；`file/delete` 的语义是「移入回收站」而不是「从回收站删除」 |
 
-### I. MCP 服务（1）：`serve --mcp`
+### I. MCP 服务（1）：`serve --mcp` —— ✅ **第 3 批已落地**
 
 | 夸克侧接口依据 | 状态 |
 |---|---|
-| 与网盘无关；bdp 已提供 stdio/HTTP 两种模式 | **差距明显**：quark-cli 目前**没有任何 MCP 入口**，Agent 侧只能走 CLI 进程 |
+| 与网盘无关；bdp 已提供 stdio/HTTP 两种模式 | ✅ 已实现：`quark serve` **stdio 与 HTTP 同时提供**（HTTP：`POST /mcp` + `GET /health`；**只认 `Authorization: Bearer`**；令牌文件 **0600**（Windows 补 icacls），**令牌本体绝不回显**；默认只绑 `127.0.0.1`；跨源需 `QUARK_MCP_ALLOWED_ORIGINS` 白名单）。**31 个工具**，清单**只含夸克真实支持的能力** —— **不含** `offline`/`cp` |
 
 ## 四、百度群聊专有（7，夸克无对应，N/A）
 

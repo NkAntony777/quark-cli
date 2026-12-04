@@ -1,0 +1,231 @@
+# batch3 内容级端点取证（真实账号 · 只读为主 + 沙箱内写测试）
+
+capture_time_utc: 2026-12-04T01:55:00Z（本地 2026-12-04 09:55 CST）
+cli_version: 0.1.0（工作树 feat/batch3-index-mcp-content，本地提交，未发布）
+scope: 第 3 批 —— ① 本地索引（文件名级）+ ask ② MCP 暴露（stdio + HTTP）
+        ③ 内容级能力（cat/head/tail/grep/peek/preview/organize/dedup）④ skill 包
+        同时修独立核验发现的 9 个问题（P1×1 + P2×4 + P3×4）
+
+## 本文件的脱敏口径（逐条可核对）
+
+- **cookie**：只写**名字**，绝不写值。本文件不含任何 cookie 值。
+- **提取码**：写 `<REDACTED>`；本批**未使用任何真实提取码**（转存未涉及）。
+- **分享 token**：写 `<TOKEN>`；**提取码字面值一律不出现**。
+- **下载直链签名**：只记 host + path，query 一律写 `?<signed>`（签名是凭据的一部分）。
+- **本地路径**：写 `<local-path>`。
+- **WPS access_token / refresh_token**：只记**存在性与长度**，绝不写值。
+
+---
+
+## 一、bundle 静态提取（预览类端点的请求形态）
+
+bundle 来源: https://g.alicdn.com/uc-cloud-drive-web-system/cloud-drive-web/4.6.9/
+抓取时间: 2026-12-04T01:32:26Z
+  - share.js  1,111,469 B  sha256 613ea7f8f97dd81b745819f6a86c6eb28f8b9dfa72fd2fa4db91170633ad88a5
+  - index.js  5,886,808 B  sha256 2b7edfcb64cdd6d649960f8ce02a54c257b45af3ef76a537a5d83ef33da3eb83
+本轮**只做静态阅读**：不带任何 cookie、不发任何网盘请求。
+
+bundle 内出现的全部预览类端点（去重后 11 条）：
+
+    /1/clouddrive/archive/preview_tree
+    /1/clouddrive/doc/preview/refreshnew
+    /1/clouddrive/doc/previewnew
+    /1/clouddrive/file/advanced_preview
+    /1/clouddrive/pdf/preview
+    /1/clouddrive/rich_text/preview
+    /1/clouddrive/share/sharepage/doc_preview
+    /1/clouddrive/share/sharepage/pdf_preview
+    /1/clouddrive/share/sharepage/preview
+    /1/clouddrive/share/sharepage/rich_text/preview
+    /1/clouddrive/share/sharepage/video_preview
+
+### 1.1 逐端点的请求形态（bundle 原文照搬）
+
+| 端点 | 方法 | 请求体 / query | 源码位置 |
+|---|---|---|---|
+| `/1/clouddrive/doc/previewnew` | POST | body `{fid, version}` | index.js@41898 |
+| `/1/clouddrive/pdf/preview` | POST | body `{fid}` | index.js@42241 |
+| `/1/clouddrive/rich_text/preview` | POST | body `{fid}` | index.js@42571 |
+| `/1/clouddrive/doc/preview/refreshnew` | POST | body 透传，额外头 `Content-Type: application/json` | index.js@58155 |
+| `/1/clouddrive/archive/preview_tree` | POST | body `{fid, path_no, pwd, remember_pwd, _page, _size}` | index.js@52160 |
+| `/1/clouddrive/file/advanced_preview` | GET | query `{pdir_fid,q,cat,_sort,_size,cur_fid,cur_value,direction,format}` | index.js@47925 |
+
+⚠️ `file/advanced_preview` 是**搜索预览**（按 q 过滤），**不是**文件内容预览 —— 本批不用它。
+
+---
+
+## 二、真实账号实测（只读）
+
+### 2.1 下载直链 + Range 读取 —— **可用**（内容级命令的实现基础）
+
+`POST /1/clouddrive/file/download` body `{fids:[fid]}` → `data[]{download_url, size, md5, file_name}`
+
+对 `download_url` 发 GET（带 Cookie + `Referer: https://pan.quark.cn/`）：
+
+| 目标 | Range | HTTP | content-range | 收到字节 |
+|---|---|---|---|---|
+| /probe-b.txt (1024 B) | `bytes=0-511` | **206** | `bytes 0-511/1024` | 512 |
+| /夸克网盘使用指南.pdf (666,920 B) | `bytes=0-511` | **206** | `bytes 0-511/666920` | 512 |
+| /probe-d.txt (65,536 B) | `bytes=-128`（**后缀**） | **206** | `bytes 65408-65535/65536` | 128 |
+
+⇒ **Range 与后缀 Range 都支持** ⇒ `head`/`tail`/`grep` 可以只取需要的字节，
+   `tail` **不需要下载整个文件**。响应头含 `accept-ranges: bytes`。
+
+### 2.2 文本解码
+
+Range 取回的头部字节做严格 UTF-8 解码 → **成功**（/probe-b.txt、/probe-c.txt）。
+本机 Node v24.20.0 的 `TextDecoder` 支持 `utf-8`/`gbk`/`gb18030`/`big5`（实测全部可用），
+⇒ 内容级命令按「严格 UTF-8 → GBK/GB18030 → 兜底」判定，并在输出里报告实际编码。
+
+### 2.3 预览端点实测
+
+| 端点 | 目标 | HTTP | code | data 键 |
+|---|---|---|---|---|
+| `pdf/preview` | .txt | 400 | 26001 | message = `doc preview unsupported[<fid>]` |
+| `pdf/preview` | .pdf | **200** | 0 | download_url / encrypt_type / open_encrypted / page_number / page_width / page_height / classifier_type / avg_text_length / avg_img_number / size / sha1 / sham / page_imgs[] / extract_info.pdf / progress_info / draft_info |
+| `doc/previewnew` | .txt | **200** | 0 | draft_diff / draft_object_output_ver / preview_info{request_id, preview_url, access_token, refresh_token, access_token_expired_time, refresh_token_expired_time} / progress_info |
+| `doc/previewnew` | .pdf | **200** | 0 | 同上 |
+| `rich_text/preview` | .txt | **200** | 0 | fid / pdir_fid / file_name / download_url / size |
+| `rich_text/preview` | .pdf | **200** | 0 | 同上 |
+
+要点：
+
+- `pdf/preview` 对**非 PDF** 返回 `26001 doc preview unsupported` ⇒ **按类型分流**，不是通用端点。
+- `pdf/preview` 的 `avg_text_length` 实测为 **0**（该 PDF 是扫描件、无文本层），
+  `page_number=1`，`page_imgs[0].img_urls` 有 **4** 条（不同清晰度的页面图）。
+- `doc/previewnew` 的 `preview_url` 指向 `office-cn-shenzhen.imm.aliyuncs.com`（**WPS 在线预览**），
+  带上 `access_token` 取回的是 **57,600 字节的 HTML 页面**（WPS 预览器本体），
+  **不是文件正文** ⇒ 拿它做「读正文」是行不通的。
+- `rich_text/preview` 返回的 `download_url` **支持 Range**（实测 206）⇒ 可作为内容读取的备选直链。
+
+### 2.4 archive/preview_tree（压缩包成员列表）
+
+`POST /1/clouddrive/archive/preview_tree` body `{fid, path_no:0, pwd:"", remember_pwd:false, _page:1, _size:50}`
+
+响应 data 键：**finish / archive_id / file_list / total_file_count / total_file_size / file_struct**
+
+⚠️ 键名是 `file_list`（**不是** `list`）—— 首次探测按 `list`/`files` 取会读到 0 条，
+   这是本轮实测踩到的坑，已写进实现注释。
+
+---
+
+## 三、md5 的真相（决定 dedup 的判定依据）
+
+### 3.1 网盘声明的 md5 **不是**文件内容的明文 MD5
+
+对 7 个文件逐一「声明 md5 vs 本地重算 MD5」：
+
+| 文件 | 字节数 | size 相等 | declared_md5 == computed_md5 |
+|---|---|---|---|
+| /probe-a.txt | 1,024 | ✅ | ❌ |
+| /probe-b.txt | 1,024 | ✅ | ❌ |
+| /probe-c.txt | 4,096 | ✅ | ❌ |
+| /probe-d.txt | 65,536 | ✅ | ❌ |
+| /quark-cli-upload-probe.txt | 4,096 | ✅ | ❌ |
+| /夸克网盘使用指南.pdf | 666,920 | ✅ | ❌ |
+| /夸克网盘使用指南.png | 6,104,890 | ✅ | ❌ |
+
+且 `md5(declared_md5_hex)` 与 `md5(declared_md5_raw)` **都不**等于真实值。
+⇒ 与百度侧同款：**混淆值**，不能用来验证「下载到的字节是否与网盘声明一致」。
+⇒ 本 CLI 的 `md5Match` 恒为 `null`（未知）、`verified` 以 **size** 为准 —— 该口径本批未改。
+
+### 3.2 但它**是内容派生且跨路径稳定** ⇒ 可用于「同内容分组」
+
+- 同一文件连续两次取 `file/download` 元数据 → 声明 md5 **完全相同**（稳定）。
+- 两个**内容相同、名字不同**的文件（沙箱内 dup-a.txt / dup-b.txt，上传到不同目录）
+  → 声明 md5 **完全相同**（均为 `e541024b…`）。
+
+⇒ 结论（写进 `lib/dedup.js` 的模块头注释）：
+   网盘 md5 可用作 dedup 的**分组键**（同内容 ⇒ 同 md5），
+   但**不可**用作「下载字节是否正确」的校验依据。
+   dedup 的两阶段：① 按 size 粗筛（零额外请求）② 在 size 相同的组内按声明 md5 细分。
+
+---
+
+## 四、沙箱内写操作实测（只在本轮自建的沙箱目录内）
+
+沙箱目录：`/quark-cli-selftest-batch3`（本轮自建；脚本**不删除**任何对象）
+
+### 4.1 批量移动 —— **可用**
+
+`POST /1/clouddrive/file/move` body `{action_type:1, to_pdir_fid, filelist:[<fid>,<fid>], exclude_fids:[]}`
+→ `{task_id, finish:true}`
+
+复查（等待索引延迟后）：目标目录 `/quark-cli-selftest-batch3/moved` 下**两个文件都在**，
+源目录**不再残留**同名文件 ⇒ **批量移动生效**。
+
+⚠️ 移动/新建后**列表有索引延迟（约 4~6 秒）**：紧接着列目标目录读到的是**空列表**，
+   这是列表缓存延迟、**不是**操作失败。⇒ 实现里不能因为「立刻列不到」就判失败。
+
+### 4.2 建目录
+
+`POST /1/clouddrive/file` body `{pdir_fid, file_name, dir_path:"", dir_init_lock:false}`
+→ `{path, created:true, exists:false, fid, visible:true}`
+
+⚠️ `dir_init_lock` 必须 **false**（true 建出来的是上传暂存用的锁定占位目录，不出现在列表里）。
+
+---
+
+## 五、运行时能力闸门（本机实测）
+
+- Node **v24.20.0**（platform win32 x64）
+- `node:sqlite` 的 **FTS5 可用**（实测 CREATE VIRTUAL TABLE ... USING fts5 + MATCH 命中）
+- `TextDecoder` 支持 `utf-8` / `gbk` / `gb18030` / `big5` / `shift_jis`
+
+FTS5 的**版本下限**沿用 bdp 的实测清单（见 `lib/index-store.js` 的 `FTS5_MIN_NODE` 注释）：
+22.13.0~22.15.1 无、22.16.0~22.20.0 有、**23.x 整条线都没有**、24.0.0+/25.x 有。
+⇒ 本 CLI 的 `engines.node` 需写成「22.16+ 的 22.x」或「24+」。
+
+---
+
+## 六、本批端点取证表（汇总）
+
+| 能力 | 端点 | 方法 | 请求体 | 状态 | 依据 |
+|---|---|---|---|---|---|
+| 列目录 | `/1/clouddrive/file/sort` | GET | query | ✅ 已实测 | 既有 |
+| 文件详情 | `/1/clouddrive/file/info` | GET | `fid` | ✅ 已实测 | 既有 |
+| 取直链 | `/1/clouddrive/file/download` | POST | `{fids}` | ✅ 已实测 | 既有 |
+| **Range 读字节** | （直链 GET + Range 头） | GET | Range 头 | ✅ **本轮实测** | §2.1 |
+| **内容预览（PDF）** | `/1/clouddrive/pdf/preview` | POST | `{fid}` | ✅ **本轮实测** | §2.3 |
+| **内容预览（富文本）** | `/1/clouddrive/rich_text/preview` | POST | `{fid}` | ✅ **本轮实测** | §2.3 |
+| **在线预览（Office）** | `/1/clouddrive/doc/previewnew` | POST | `{fid,version}` | ✅ **本轮实测** | §2.3 |
+| **压缩包成员列表** | `/1/clouddrive/archive/preview_tree` | POST | `{fid,path_no,pwd,remember_pwd,_page,_size}` | ✅ **本轮实测** | §2.4 |
+| **批量移动** | `/1/clouddrive/file/move` | POST | `{action_type,to_pdir_fid,filelist[],exclude_fids}` | ✅ **本轮实测** | §4.1 |
+| 建目录 | `/1/clouddrive/file` | POST | `{pdir_fid,file_name,dir_path,dir_init_lock}` | ✅ 既有 | §4.2 |
+| 离线解析 | `/1/clouddrive/offline/download/parse` | POST | window.encryption 密文 | ❌ **401/31007** | 另见 offline 落证 |
+| 离线提交 | `/1/clouddrive/offline/download/submit` | POST | window.encryption 密文 | ❌ **401/31007** | 另见 offline 落证 |
+| 复制 | — | — | — | ❌ **端点不存在** | bundle 检索 0 命中 |
+
+### 6.1 preview 的能力边界（明确登记，不做假实现）
+
+- **PDF** → `pdf/preview` 可用：页数、页面尺寸、页面图 URL、`extract_info`。
+  ⚠️ 该 PDF 的 `avg_text_length=0`（扫描件无文本层）⇒ 本 CLI **不**承诺从 PDF 抽文字层。
+- **文本类** → `rich_text/preview` 的直链 + Range 读取，可出正文。
+- **Office（docx/xlsx/pptx）** → `doc/previewnew` 只给 **WPS 在线预览**（HTML 预览器），
+  **拿不到正文** ⇒ 该子类型登记为**不支持（errno=16）**，替代路径是 `quark get` 下载后本地处理。
+- **压缩包** → `archive/preview_tree` 可列成员（不必下载整个包）。
+
+---
+
+## 七、复现脚本
+
+本批的取证脚本都在 `scripts/evidence/`（前缀 `_batch3_`）：
+
+| 脚本 | 作用 |
+|---|---|
+| `_batch3_fetch_bundles.mjs` | 抓取 bundle（不带凭据），记 sha256 |
+| `_batch3_scan_preview.mjs` | 扫描 bundle 里的预览类端点清单 |
+| `_batch3_preview_context.mjs` | 抽取预览端点的请求形态上下文 |
+| `_batch3_probe_content.mjs` | 只读探测：Range 读取 + 预览端点响应 |
+| `_batch3_probe_md5.mjs` | md5 稳定性与跨路径一致性 |
+| `_batch3_probe_md5_exact.mjs` | 声明 md5 vs 本地重算（7 个文件） |
+| `_batch3_probe_preview_shape.mjs` | 预览端点响应形态深挖 |
+| `_batch3_probe_sandbox.mjs` | 沙箱内：建目录 / 上传 / 批量移动 / preview_tree |
+| `_batch3_probe_sandbox2.mjs` | 沙箱复查（索引延迟 / file_list 键 / md5 边界） |
+| `_batch3_probe_offline.mjs` | offline 端点原始响应落证（P2d） |
+| `_batch3_runtime_probe.cjs` | 运行时能力（FTS5 / TextDecoder / Node 版本） |
+| `_batch3_count_encryption.cjs` | `window.encryption` 命中计数（P3e 订正） |
+| `_batch3_verify_p1.cjs` | P1：正则护栏是否真的接进命令路径 |
+| `_batch3_verify_p2.cjs` | P2a/b/c：路径脱敏 / 正文标记 / 写盘护栏 |
+| `_batch3_relocate_forbidden.ps1` | P3g：把明文凭据文件移出仓库目录并收紧 ACL |
+| `_batch3_scan_leftover_secrets.cjs` | P3g：扫 .tmp 里残留的内嵌凭据（只计数） |

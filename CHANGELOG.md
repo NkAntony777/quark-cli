@@ -4,6 +4,72 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 第 3 批 · 本地索引 + MCP + 内容级能力 + Skill 包（2026-12-04 10:10 CST，未发布）
+
+### 新增
+
+- **本地索引（文件名级）**：`index build` / `index status` / `index prune` + `ask`。
+  用 Node 内置 `node:sqlite` 的 **FTS5**，只索引路径/名字/大小/时间/扩展名 —— **不下载正文**
+  （实测 1908 个文件约 3.5 秒，零正文流量）。中文按 **bdp 同款二元分词**（索引侧另补单字）。
+  索引落**配置目录**的 `index/`，按 profile 隔离，**不进仓库**。
+  ⚠️ **需要 Node 22.16+ 的 22.x 或 24+** —— **23.x 整条线从未内置 FTS5**（`engines` 已相应收紧）。
+- **MCP 服务端**：`quark serve` —— **stdio 与 HTTP 同时提供**。
+  HTTP：`POST /mcp` + `GET /health`；**只认 `Authorization: Bearer`**（不支持 `?token=`）；
+  令牌文件 **0600**（Windows 补 icacls 收紧 ACL），**令牌本体绝不回显**；默认只绑 `127.0.0.1`；
+  跨源需 `QUARK_MCP_ALLOWED_ORIGINS` 白名单（默认空 = 拒绝一切带 Origin 的请求）；
+  Content-Type 强制 `application/json`；路由精确匹配；令牌常量时间比较；请求体上限 8 MiB。
+  **31 个工具**，清单**只含夸克真实支持的能力** —— **不含** `offline`/`cp`。
+- **内容级读取**：`cat` / `head` / `tail` / `grep` / `peek` / `preview`。
+  走 Range 请求**只取需要的字节**（`tail` 用**后缀 Range** `bytes=-N`，**不下载整个文件**）；
+  自动判定 UTF-8 / GBK / GB18030；**二进制报错**而不是返回乱码。
+  `preview` 按类型分流到**实测可用**的端点：PDF → 页数/页面尺寸/页面图数量；
+  压缩包 → **成员列表**（不下载整个包）；文本 → 正文片段。
+- **内容整理**：`organize`（按类型/年份/来源归类，**默认只出计划**，执行需 `--apply` **且** `--yes`）
+  与 `dedup`（**只检测，不下载不删除**）。
+- **Agent Skill 包**：`skills/quark/`（SKILL.md + reference/ + scripts/）与 `skills/quark-skill.zip`。
+  **仓库资产，不随 npm 分发**（`package.json` 的 `files` 只含 `bin/`、`lib/`、`scripts/check-evidence.js`）。
+  zip 由 `npm run build:skill` 可复现生成（附逐文件 sha256）。
+
+### 修复（独立核验的 9 个问题，逐条）
+
+- **P1 · 正则 ReDoS 护栏没接进命令路径**（原为**假绿灯**）：
+  `lib/guard.js` 的 `safeUserRegExp` / `testUserRegExpSync` 全仓**只有定义、没有调用点**，
+  而 `quark search --regex` 走 `new RegExp(keyword,"i")` 直连 ——
+  实测 `quark search "(a|a)*b" --regex` **exit 0、返回 18 条**。
+  **已修**：静态检测 + worker 硬超时两层接进 `search --regex` 与 `grep --regex`，
+  且**在登录检查之前**校验（参数错要先于远端副作用报出来）。
+  同批补上 `testUserRegExpBatchSync`（**一个 worker 处理整批**，避免扫 2000 个文件名起 2000 次 worker）。
+  修复前后实测：旧写法 **95,347 ms** → 修复后 **exit 2 / errno=2**（毫秒级）。
+- **P2a · 下载写盘护栏没接入下载路径**：`assertSafeLocalWrite` 此前**无调用点** ——
+  网盘里名为 `config.json`/`.npmrc` 的文件会**覆盖**本地同名凭证文件。
+  **已修**：`lib/download.js` 的 `downloadFile` 在落盘**之前**判定。
+- **P2b · `doctor --json` 输出明文本地路径**：`config.file` 的键名不在脱敏白名单里。
+  **已修**：加入 `ENVELOPE_LOCAL_PATH_KEYS`。
+- **P2c · `sanitizeUntrusted` 是死代码**（定义并导出但无调用点）——
+  "远端文件名/正文 → 间接提示注入"这一半风险**实际没被缓解**。
+  **已修**：接进 CLI 的 emit 出口（**默认生效**，新命令忘了显式标记也不会漏）；
+  标识符字段（`name`/`path`/`fid`）**不**包标记（包了 Agent 就无法回传路径寻址）。
+- **P2d · offline 的 401/31007 没有原始响应落证**：
+  **已修**：补 `docs/evidence/2026-12-04T01-51-21Z_offline_unsupported_evidence.txt`，
+  含 parse/submit 各两次（明文体 / 带 wg 头）共 **4 次**探测的原始响应 ——
+  全部 **HTTP 401 / code 31007 / `decrypt_fail`**。
+- **P3e · `window.encryption` 命中计数订正**：实测 **4 处调用**（index.js 2 + share.js 2）、**0 处定义**；
+  原写的"3 处"有误，证据与 CHANGELOG 已同步订正。
+- **P3f · 对外口径数字订正**：`/来自：分享` 是 **68** 项不是 66；根目录探测产物是 **23** 项不是 11
+  （29 = 用户自有 6 + 探测产物 23）—— 原表按"组"编号成 11 行，**组数 ≠ 条数**。
+- **P3g · `.tmp\b12-forbidden.txt` 落盘了真实凭据**：已**移到 `.secrets\` 并收紧 ACL**
+  （同批扫出 `b12-dlhost.js` 也内嵌凭据，一并处理）。内容一个字都没进输出。
+- **P3h · 证据自检只覆盖 docs/evidence + 占位形态误报**：
+  **已修**：形态扫描**扩到全部 git 跟踪文件**；并给**占位形态**（`--pwd CODE` / `<REDACTED>` / `xxxx`）
+  与**非 ASCII 散文**加白名单 —— 否则扩面之前每一份文档都会假红。
+
+### 明确不支持（errno=16，不做假实现）
+
+- `preview` 读 **Office 正文**（docx/xlsx/pptx）：夸克只给 WPS 在线预览
+  （`preview_url` + 一次性 `access_token`），实测取回的是 WPS 预览器的 **HTML 页面**（57,600 字节），
+  **不是正文**；该 token 属凭据、本 CLI 不落盘不回显 ⇒ 拿不到正文。
+  替代路径：`quark get` 下载后本地处理。
+
 ## 第 1+2 批 · 只读取证 + 写操作全套（2026-12-04 11:00 CST，未发布）
 
 ### 新增
@@ -20,7 +86,9 @@
 
 - `cp`：夸克 Web 端**没有复制接口**（bundle 检索 `/1/clouddrive/file/copy` 与 `copy_file` 均 0 命中）。
 - `offline add`：夸克离线端点要求**浏览器端加密体**（`X-U-Content-Encoding: wg` + `window.encryption`），
-  该加密在 bundle 里只有调用点、没有可独立调用的定义 ⇒ CLI 无法复现（实测明文体与 wg 头都 401/31007）。
+  该加密在 bundle 里只有调用点、没有可独立调用的定义（实测命中 **4 处调用**（index.js 2 + share.js 2）、**0 处定义**）
+  ⇒ CLI 无法复现（实测明文体与 wg 头都 **HTTP 401 / code 31007 / `decrypt_fail`**，原始响应见
+  `docs/evidence/2026-12-04T01-51-21Z_offline_unsupported_evidence.txt`）。
 - `recycle clear/restore`：夸克没有公开的清空/还原端点。
 - `put` 的**目录递归上传**（上传链按单文件设计）。
 

@@ -58,6 +58,124 @@ const SECRET_PATTERNS = [
   },
 ];
 
+/**
+ * **占位形态**白名单 —— 这些是文档里的「用法示例」，不是真实凭据。
+ *
+ * 为什么需要（P3h 修复，2026-12-04）：
+ *   CLI 形态正则会命中 `--pwd CODE`、`[--pwd CODE]`、`--pwd <4位字母数字>` 这类
+ *   **占位**写法 —— 于是「扩到全树扫描」之前，这个检查对**每一份文档都是红的**，
+ *   扩面就没法做（假红灯比不扫更糟）。
+ *   query 形态因为值字符类排除了 `<`/`[` 天然不吃亏，但 CLI 形态没排除 ⇒ 要显式白名单。
+ *
+ * 白名单里的形态一律**不算命中**：
+ *   - 大写占位词（CODE / PASSCODE / PASSWORD / REDACTED / TOKEN / XXXX / YOUR_…）
+ *   - 尖括号包裹（<…>）—— 已是掩码形态
+ *   - 中括号包裹（[…]）—— 选项清单里的形态
+ *   - 三引号/反引号包裹
+ *   - 点号/星号/问号结尾（… / CODE.*）
+ *   - 明确的中文说明词（提取码 / 占位 / 码）
+ *
+ * ⚠️ 白名单只放**明显不是凭据**的形态。宁可漏放一个可疑形态（让人工看一眼），
+ *    也不要把真凭据放进白名单。
+ */
+const PLACEHOLDER_VALUES = new Set([
+  "code", "codes", "passcode", "passcodes", "pwd", "password", "passwd",
+  "redacted", "token", "xxxx", "xxxxx", "yyyy", "zzzz", "abc", "abcd",
+  "placeholder", "example", "sample", "your_code", "your_passcode",
+  "your_password", "your_token", "secret", "value", "xxxxxxx",
+  "提取码", "占位", "码", "四位", "四位字母数字", "4位字母数字",
+]);
+
+/**
+ * 判断一个「疑似值」是不是**占位形态**。
+ * @param {string} v 捕获到的值
+ * @returns {boolean}
+ */
+function isPlaceholderValue(v) {
+  const raw = String(v == null ? "" : v).trim();
+  if (!raw) return true;
+  // 已被尖括号 / 中括号 / 引号包裹 ⇒ 掩码或清单形态
+  if (/^[<\[\x60'\x22]/.test(raw) && /[>\]\x60'\x22]$/.test(raw)) return true;
+  // 去掉常见包裹符号后再判
+  const inner = raw.replace(/^[<\[\x60'\x22]+/, "").replace(/[>\]\x60'\x22]+$/, "").trim();
+  if (!inner) return true;
+  if (PLACEHOLDER_VALUES.has(inner)) return true;
+  if (PLACEHOLDER_VALUES.has(inner.toLowerCase())) return true;
+  // 全大写词（CODE / PASSCODE / REDACTED …）—— 真实提取码是混合大小写/数字
+  if (/^[A-Z][A-Z_]{2,}$/.test(inner)) return true;
+  // 以 … / * 结尾（省略写法）
+  if (/[\u2026*]$/.test(inner)) return true;
+  // 纯尖括号内容（<4位字母数字> 这类）
+  if (/^<.+>$/.test(raw)) return true;
+  // 明确包含「占位/示例/此处」等说明词
+  if (/(占位|示例|你的|此处|请填)/.test(inner)) return true;
+  return false;
+}
+
+/**
+ * 判断一个「疑似值」**不可能是真实凭据**（而不只是"看起来像占位"）。
+ *
+ * 为什么需要这一层（P3h 修复，2026-12-04）：
+ *   扩到全树扫描后，命中里混着两类**根本不是凭据**的东西：
+ *   (a) **中文散文** —— 例如注释里写「提取码纪律：--pwd 的值在…」，
+ *       正则把「的值在**解析参数的那一刻**就登记进脱敏闸（lib/sanitize.js），」
+ *       整段中文当成了"码"。
+ *   (b) **源码转义残留** —— 例如 JS 源码里的 "--pwd=" 加一个 4 位合成码、
+ *       后面跟反斜杠转义序列时，反斜杠被当成值的一部分。
+ *
+ *   判定依据（来自本项目自己的口径）：
+ *   真实提取码 = **4 位 ASCII 字母数字**（lib/share.js 的校验规则：A-Za-z0-9 四位）；
+ *   真实 cookie 值 = ASCII 字母数字/下划线/点/短横。
+ *   => 含**非 ASCII 字符**或**反斜杠**的"值"，一定不是真实凭据。
+ *
+ * @param {string} v 捕获到的值
+ * @returns {boolean}
+ */
+function isNonSecretShape(v) {
+  const raw = String(v == null ? "" : v);
+  if (!raw) return true;
+  // 非 ASCII（中文/全角/emoji）=> 不可能是码或 cookie 值
+  if (/[^\x20-\x7e]/.test(raw)) return true;
+  // 反斜杠 => 源码里的转义序列残留
+  if (raw.indexOf("\\") >= 0) return true;
+  return false;
+}
+
+/**
+ * 一个「疑似值」要不要**放过**（不算命中）。
+ * @param {string} v
+ * @returns {boolean} true = 放过
+ */
+function isBenignSecretCandidate(v) {
+  return isPlaceholderValue(v) || isNonSecretShape(v);
+}
+
+/**
+ * 给 SECRET_PATTERNS 套上占位白名单。
+ *
+ * 做法：把「值」那一段（捕获组 2）单独拿出来判；是占位就整条丢弃。
+ * @param {string} content
+ * @param {Array} patterns
+ * @returns {Array<{name: string, count: number}>}
+ */
+function matchPatternsSkippingPlaceholders(content, patterns) {
+  const found = [];
+  for (const p of patterns) {
+    p.re.lastIndex = 0;
+    let n = 0;
+    let m;
+    while ((m = p.re.exec(content)) !== null) {
+      if (m[0].length === 0) p.re.lastIndex += 1;
+      // 捕获组 2 = 疑似值；它不存在时退回整条匹配
+      const suspect = m.length > 2 && m[2] !== undefined ? m[2] : m[0];
+      if (isBenignSecretCandidate(suspect)) continue;
+      n += 1;
+    }
+    if (n) found.push({ name: p.name, count: n });
+  }
+  return found;
+}
+
 /** 解析命令行参数。 */
 function parseArgs(argv) {
   const out = { dir: DEFAULT_EVIDENCE, forbiddenFile: null, scanTree: null, scanGit: false };
@@ -191,11 +309,86 @@ function main(argv) {
     if (ext !== ".txt" && ext !== ".md" && ext !== ".json") continue;
     const content = fs.readFileSync(f, "utf8");
     scanned += 1;
-    for (const hit of matchPatterns(content, SECRET_PATTERNS)) {
+    for (const hit of matchPatternsSkippingPlaceholders(content, SECRET_PATTERNS)) {
       failures.push("疑似凭据（" + hit.name + " ×" + hit.count + "）出现在 " + path.relative(REPO, f));
     }
     if (forbidden.length && matchForbidden(content, forbidden) > 0) {
       failures.push("命中禁用串于 " + path.relative(REPO, f));
+    }
+  }
+
+  // **合成夹具**豁免：项目纪律明写「测试夹具只用合成码」。
+  // 这些码是**故意**写在测试里的（用来验证扫描器本身能判红），不是泄漏。
+  // 豁免按**文件**而不是按值 —— 豁免整个测试目录会把测试里真粘上的凭据也放过，
+  // 那等于在"最可能粘错的地方"开了天窗。
+  // ⇒ 口径：只豁免**已登记的合成夹具文件**（下面这个集合），其余测试文件照扫。
+  const SYNTHETIC_FIXTURE_FILES = new Set([
+    "test/check-evidence.test.js",       // 扫描器自己的回归用例（内含故意的合成码）
+    "test/extraction-code.test.js",      // 提取码脱敏用例（合成码）
+    "test/share-manage.test.js",         // 分享提取码用例（合成码）
+    "test/batch3-cli.test.js",           // 第 3 批回归用例（内含**故意**的真形态样例，验证扫描器仍判红）
+  ]);
+
+  // ── ④b **git 跟踪文件的形态扫描**（P3h 修复，2026-12-04）─────────────
+  //
+  // 此前形态扫描**只覆盖 docs/evidence/** —— 而凭据最可能落的地方是
+  // README.md / CHANGELOG.md / lib/*.js / test/*.js 这些**会被提交**的文件。
+  // 只扫证据目录 = "查了 A 目录就说仓库干净" ⇒ 典型的假绿灯。
+  //
+  // 现在扫**全部 git 跟踪的文本文件**。用 `git ls-files` 取清单：
+  //   - 只扫**会被提交**的文件（未跟踪的本地临时文件不属于仓库产物）；
+  //   - 自动跳过二进制（大文件、.db、zip 等）。
+  // 占位形态（--pwd CODE / <REDACTED>）按上面的白名单放过 ——
+  // 否则每份文档都会假红，扩面就无从谈起。
+  let trackedScanned = 0;
+  let trackedSkippedBinary = 0;
+  {
+    let names = [];
+    try {
+      names = execFileSync("git", ["-C", REPO, "ls-files"], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 })
+        .split(/\r?\n/)
+        .filter(Boolean);
+    } catch {
+      names = [];
+    }
+    for (const rel of names) {
+      // 合成夹具文件豁免（见上面的口径说明）
+      if (SYNTHETIC_FIXTURE_FILES.has(rel.replace(/\\/g, "/"))) {
+        trackedSkippedBinary += 1;
+        continue;
+      }
+      const abs = path.join(REPO, rel);
+      // 二进制/大文件跳过：读成 utf8 会出现替换字符，读了也没意义
+      const ext = path.extname(abs).toLowerCase();
+      if ([".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".zip", ".gz", ".db",
+        ".sqlite", ".woff", ".woff2", ".ttf", ".mp4", ".mp3", ".pdf", ".exe"].indexOf(ext) >= 0) {
+        trackedSkippedBinary += 1;
+        continue;
+      }
+      let st;
+      try { st = fs.statSync(abs); } catch { continue; }
+      if (!st.isFile() || st.size > 8 * 1024 * 1024) {
+        trackedSkippedBinary += 1;
+        continue;
+      }
+      let content;
+      try {
+        content = fs.readFileSync(abs, "utf8");
+      } catch {
+        continue;
+      }
+      // 二进制内容特征：NUL 字节多 ⇒ 不是文本，跳过
+      if (content.indexOf("\u0000") >= 0) {
+        trackedSkippedBinary += 1;
+        continue;
+      }
+      trackedScanned += 1;
+      for (const hit of matchPatternsSkippingPlaceholders(content, SECRET_PATTERNS)) {
+        failures.push("疑似凭据（" + hit.name + " ×" + hit.count + "）出现在跟踪文件 " + rel);
+      }
+      if (forbidden.length && matchForbidden(content, forbidden) > 0) {
+        failures.push("命中禁用串于跟踪文件 " + rel);
+      }
     }
   }
 
@@ -250,6 +443,7 @@ function main(argv) {
   notes.push("原始抓取 " + rawFiles.length + " 份（raw/ 下，不入库；sha256 记在 fetch_log.txt 里）");
   notes.push("证据说明 " + readme.length + " 份（README.md）");
   if (tracked !== null) notes.push("docs/evidence 跟踪文件合计 " + tracked + " 个");
+  notes.push("git 跟踪文件形态扫描 " + trackedScanned + " 个（跳过二进制/大文件 " + trackedSkippedBinary + " 个）");
   notes.push(
     "文本扫描 " + scanned + " 份" +
     (args.scanTree && forbidden.length
@@ -278,4 +472,9 @@ if (require.main === module) {
   main(process.argv.slice(2));
 }
 
-module.exports = { main, parseArgs, matchPatterns, matchForbidden, readForbidden, scanGitObjects, SECRET_PATTERNS };
+module.exports = {
+  main, parseArgs, matchPatterns, matchPatternsSkippingPlaceholders,
+  isPlaceholderValue, isNonSecretShape, isBenignSecretCandidate,
+  matchForbidden, readForbidden, scanGitObjects,
+  SECRET_PATTERNS, PLACEHOLDER_VALUES,
+};

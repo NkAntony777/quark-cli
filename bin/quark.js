@@ -28,6 +28,16 @@ const writeOps = require("../lib/write-ops");
 const statsLib = require("../lib/stats");
 const uploadLib = require("../lib/upload");
 const recycleLib = require("../lib/recycle");
+// 正则护栏（P1 修复）：search --regex 的输入是用户给的，必须过静态检测 + 执行超时两层。
+const guard = require("../lib/guard");
+// 第 3 批：本地索引 / 内容级读取 / 内容整理 / MCP
+const indexStore = require("../lib/index-store");
+const indexBuilder = require("../lib/index-builder");
+const contentLib = require("../lib/content");
+const organizeLib = require("../lib/organize");
+const dedupLib = require("../lib/dedup");
+const scanLib = require("../lib/scan");
+const mcpLib = require("../lib/mcp");
 const commandsLib = require("../lib/commands");
 const filesLib = require("../lib/files");
 const downloadLib = require("../lib/download");
@@ -217,11 +227,22 @@ function emit(payload, opts = {}) {
   //   ② maskCredentialFields —— 凭证**字段名**打码（cookie/passcode/token…）
   //   ③ redactEnvelopePaths  —— 本地绝对路径脱敏（网盘路径**不受影响**）
   //   ④ sanitizeRemoteFields —— 远端可控文本（文件名等）去控制字符
+  //   ⑤ markUntrustedContent —— **正文类**字段包 <untrusted_…> 边界标记（防间接提示注入）
+  //
+  //   ⑤ 为什么放在**出口**统一做（P2c 修复，2026-12-04）：
+  //   此前 lib/sanitize.js 的 sanitizeUntrusted **定义了但没有任何调用点**（死代码）——
+  //   "远端文件名/正文 → 间接提示注入"这一半风险实际**没被缓解**，
+  //   而文档把它写成已有防护 ⇒ 假绿灯。
+  //   放在出口 = **默认生效**：新命令忘了显式标记也不会漏。
+  //   标识符字段（name/path/fid）**不**包标记 —— 包了 Agent 就无法回传路径寻址。
+  //   详见 lib/sanitize.js 的 UNTRUSTED_CONTENT_FIELDS 注释。
   // 顺序：先打码再脱敏，避免脱敏过程把已打码的内容还原出来。
   const safe = sanitize.maskCredentialFields(
     sanitize.redactEnvelopePaths(
       sanitize.sanitizeRemoteFields(
-        sanitize.redactSecrets(payload)
+        sanitize.markUntrustedContent(
+          sanitize.redactSecrets(payload)
+        )
       )
     )
   );
@@ -360,6 +381,26 @@ async function cmdSearch(args, ctx) {
     throw e;
   }
   const { client, cred } = makeClient(args.flags);
+  // ⚠️ **正则护栏在登录检查之前**（P1 修复，2026-12-04）。
+  //
+  // 为什么要放在这里：参数错误必须**先于**任何远端副作用被报出来。
+  // 此前 `quark search "(a|a)*b" --regex` 会先过登录检查、再进 searchFiles ——
+  // 而 searchFiles 里**原本没有任何正则护栏调用**，于是危险正则能跑通（实测 exit 0、18 条结果），
+  // 文档却把它写成"既有防护" ⇒ 假绿灯。
+  //
+  // 现在两层都在：静态检测（秒回，errno=2 / reason=regex-redos）+ 执行超时（worker 硬截止）。
+  // 校验点放在 CLI 层，是为了让"正则非法"与"未登录"的判定顺序可预期：
+  // 参数错 → 报 errno=2，不去打扰远端。
+  if (toBool(args.flags.regex)) {
+    try {
+      guard.safeUserRegExp(keyword, "i");
+    } catch (e) {
+      const err = new Error(e && e.message ? e.message : String(e));
+      err.errno = e && e.errno !== undefined ? e.errno : 2;
+      if (e && e.reason) err.reason = e.reason;
+      throw err;
+    }
+  }
   assertLoggedIn(cred);
   const limit = Number(args.flags.limit || 100);
   // --fields：只保留指定字段（Agent 侧按需裁剪，减少上下文体积）。
@@ -1181,6 +1222,478 @@ async function cmdDu(args, ctx) {
   return 0;
 }
 
+// ── 第 3 批：本地索引（文件名级）与问答 ──────────────────────────────────
+//
+// 索引的硬口径：
+//   · 只索引**文件名与元数据**，**不下载正文**（建索引零正文流量、快）；
+//   · 索引落在**配置目录**的 index/ 下，按 profile 隔离，**不进仓库**；
+//   · 新鲜度 7 天，**index status / ask / doctor 走同一个判定**（indexHealth）。
+async function cmdIndex(args, ctx) {
+  const action = args.positional[0] || "status";
+
+  // ⚠️ `index status` 是**纯本地**读（只打开本地索引库），**不要求登录** ——
+  //   要求登录会把"本地索引状态"和"网盘登录态"耦在一起，
+  //   未登录时用户反而看不到自己已有的索引是什么状态。
+  //   build / prune 要访问网盘，才需要登录态。
+  if (action === "status") {
+    const handle0 = indexStore.openIndex();
+    try {
+      const st0 = indexStore.status(handle0);
+      const h0 = indexStore.indexHealth(handle0);
+      const n0 = indexStore.healthNote(h0);
+      emit({
+        indexPath: st0.path,
+        files: st0.files,
+        indexedBytes: st0.indexedBytes,
+        dbBytes: st0.dbBytes,
+        state: h0.state,
+        fresh: h0.fresh,
+        stale: h0.stale,
+        partial: h0.partial,
+        builtAt: h0.builtAt,
+        ageHours: h0.ageHours,
+        maxAgeHours: Math.round(h0.maxAgeMs / 3600000),
+        level: "文件名级（不含正文）",
+        note: n0 || "",
+      }, Object.assign({}, ctx, {
+        text: (r) => {
+          console.log("索引状态: " + r.state + (r.fresh ? "（新鲜）" : ""));
+          console.log("已索引:   " + r.files + " 个文件");
+          console.log("类型:     " + r.level);
+          if (r.builtAt) console.log("构建于:   " + r.ageHours + " 小时前（上限 " + r.maxAgeHours + " 小时）");
+          console.log("索引库:   " + r.indexPath);
+          if (r.note) console.log("注意:     " + r.note);
+        },
+      }));
+      return 0;
+    } finally {
+      handle0.close();
+    }
+  }
+
+  const { client, cred } = makeClient(args.flags);
+  assertLoggedIn(cred);
+
+  if (action === "build") {
+    const root = args.positional[1] || "/";
+    const result = await indexBuilder.buildIndex(client, {
+      root: root,
+      maxDepth: Number(args.flags.depth) || undefined,
+      maxFiles: Number(args.flags["max-files"]) || undefined,
+      concurrency: Number(args.flags.concurrency) || undefined,
+      incremental: true,
+    });
+    // ⚠️ **失败不得被包装成成功**（与 bdp 同款口径）：
+    //   failed（所有目录都扫失败 ⇒ 本次**什么都没索引**）→ ok:false + 退出码非 0；
+    //   partial → ok:false + reason:partial-failure（但**不是**失败退出码 9，而是 1）。
+    if (result.status === "failed") {
+      const e = new Error(
+        "索引构建失败：所有目录都列举失败，本次**没有索引任何文件**（索引与它的新鲜度保持原样）。"
+      );
+      e.errno = 10;
+      e.reason = "index-build-failed";
+      e.extra = result;
+      throw e;
+    }
+    const payload = Object.assign({ ok: result.status !== "partial" }, result);
+    if (result.status === "partial") payload.reason = "partial-failure";
+    emit(payload, Object.assign({}, ctx, {
+      text: (r) => {
+        console.log("索引构建: " + r.status);
+        console.log("  扫到 " + r.scannedFiles + " 个文件 / " + r.scannedDirs + " 个目录（失败 " + r.failedDirs + " 个）");
+        console.log("  写入 " + r.indexed + " 条，跳过 " + r.skipped + " 条（未变化）");
+        console.log("  索引库: " + r.indexPath);
+        if (r.status === "partial") console.log("  ⚠️ 部分目录扫描失败 ⇒ 索引**不完整**（不等于 complete）");
+      },
+    }));
+    return result.status === "partial" ? 1 : 0;
+  }
+
+  if (action === "prune") {
+    const root = args.positional[1] || "/";
+    const result = await indexBuilder.pruneIndex(client, {
+      root: root,
+      maxDepth: Number(args.flags.depth) || undefined,
+      maxFiles: Number(args.flags["max-files"]) || undefined,
+      concurrency: Number(args.flags.concurrency) || undefined,
+    });
+    emit(result, Object.assign({}, ctx, {
+      text: (r) => {
+        console.log("清理索引: 删除 " + r.removed + " 条");
+        if (r.partial) console.log("  ⚠️ " + r.reason);
+      },
+    }));
+    return 0;
+  }
+
+  const e = new Error("未知 index 动作：" + action + "（可用：build / status / prune）");
+  e.errno = 2;
+  throw e;
+}
+
+async function cmdAsk(args, ctx) {
+  const query = args.positional.join(" ").trim();
+  if (!query) {
+    const e = new Error("缺少查询词。用法: quark ask <关键词> [--limit N]");
+    e.errno = 2;
+    throw e;
+  }
+  const handle = indexStore.openIndex();
+  try {
+    // 索引健康状态与查询结果**分开**建模（与 bdp 同口径）：
+    //   missing / empty → 没得查（输入降级），不是「查了没有」
+    //   stale          → 查得了，但来源已降级 —— 结果照给，必须标出来
+    const health = indexStore.indexHealth(handle);
+    if (health.state === "missing" || health.state === "empty") {
+      const err = new Error(
+        health.state === "missing"
+          ? "索引尚未建立，请先运行 quark index build"
+          : "索引已建立但没有可检索的内容（网盘为空或全部被过滤），请先运行 quark index build"
+      );
+      err.errno = 6;
+      err.indexState = health.state;
+      throw err;
+    }
+    const hits = indexStore.search(handle, query, {
+      limit: Number(args.flags.limit) || 20,
+      dirPrefix: args.flags.path ? String(args.flags.path) : undefined,
+    });
+    const out = {
+      query: query,
+      indexFiles: health.files,
+      indexState: health.state,
+      indexAgeHours: health.ageHours,
+      level: "文件名级（只按名字/路径匹配，不搜正文）",
+      total: hits.length,
+      hits: hits,
+    };
+    const note = indexStore.healthNote(health);
+    if (note) out.note = note;
+    emit(out, Object.assign({}, ctx, {
+      text: (r) => {
+        if (!r.hits.length) {
+          console.log("没有匹配项。");
+          return;
+        }
+        for (const h of r.hits) console.log(h.path);
+        console.log("共 " + r.total + " 条（索引状态 " + r.indexState + "）");
+      },
+    }));
+    return 0;
+  } finally {
+    handle.close();
+  }
+}
+
+// ── 第 3 批：内容级读取 ──────────────────────────────────────────────────
+async function cmdCat(args, ctx) {
+  const p = args.positional[0];
+  if (!p) {
+    const e = new Error("缺少网盘内路径。用法: quark cat <网盘内路径>");
+    e.errno = 2;
+    throw e;
+  }
+  const { client, cred } = makeClient(args.flags);
+  assertLoggedIn(cred);
+  const r = await contentLib.cat(client, {
+    path: p,
+    maxBytes: Number(args.flags["max-bytes"]) || undefined,
+  });
+  emit(r, Object.assign({}, ctx, {
+    text: (x) => {
+      console.log(x.content);
+      if (x.truncated && x.marker) console.log(x.marker);
+    },
+  }));
+  return 0;
+}
+
+async function cmdHead(args, ctx) {
+  const p = args.positional[0];
+  if (!p) {
+    const e = new Error("缺少网盘内路径。用法: quark head <网盘内路径> [-n N]");
+    e.errno = 2;
+    throw e;
+  }
+  const { client, cred } = makeClient(args.flags);
+  assertLoggedIn(cred);
+  const r = await contentLib.head(client, {
+    path: p,
+    lines: Number(args.flags.n) || undefined,
+    maxBytes: Number(args.flags["max-bytes"]) || undefined,
+  });
+  emit(r, Object.assign({}, ctx, {
+    text: (x) => {
+      for (const line of x.lines) console.log(line);
+      if (x.truncated) console.log("[truncated] 只读了前一部分");
+    },
+  }));
+  return 0;
+}
+
+async function cmdTail(args, ctx) {
+  const p = args.positional[0];
+  if (!p) {
+    const e = new Error("缺少网盘内路径。用法: quark tail <网盘内路径> [-n N]");
+    e.errno = 2;
+    throw e;
+  }
+  const { client, cred } = makeClient(args.flags);
+  assertLoggedIn(cred);
+  const r = await contentLib.tail(client, {
+    path: p,
+    lines: Number(args.flags.n) || undefined,
+    maxBytes: Number(args.flags["max-bytes"]) || undefined,
+  });
+  emit(r, Object.assign({}, ctx, {
+    text: (x) => {
+      for (const line of x.lines) console.log(line);
+      if (x.truncated) console.log("[truncated] 只读了尾部的一部分");
+    },
+  }));
+  return 0;
+}
+
+async function cmdGrep(args, ctx) {
+  const pattern = args.positional[0];
+  const p = args.positional[1];
+  if (!pattern || !p) {
+    const e = new Error("缺少参数。用法: quark grep <模式> <网盘内路径> [--regex]");
+    e.errno = 2;
+    throw e;
+  }
+  // ⚠️ **正则护栏在登录检查之前**（与 search --regex 同款口径，P1 修复）：
+  //   参数错误必须**先于**任何远端副作用被报出来 —— 危险正则报 errno=2，
+  //   而不是先撞上"未登录"（errno=3）把真正的原因盖住。
+  if (toBool(args.flags.regex)) {
+    try {
+      guard.safeUserRegExp(pattern, "i");
+    } catch (e) {
+      const err = new Error(e && e.message ? e.message : String(e));
+      err.errno = e && e.errno !== undefined ? e.errno : 2;
+      if (e && e.reason) err.reason = e.reason;
+      throw err;
+    }
+  }
+  const { client, cred } = makeClient(args.flags);
+  assertLoggedIn(cred);
+  const r = await contentLib.grep(client, {
+    path: p,
+    pattern: pattern,
+    regex: toBool(args.flags.regex),
+    ignoreCase: toBool(args.flags["ignore-case"]),
+    maxBytes: Number(args.flags["max-bytes"]) || undefined,
+  });
+  emit(r, Object.assign({}, ctx, {
+    text: (x) => {
+      if (!x.matches.length) {
+        console.log("没有匹配行。");
+        return;
+      }
+      for (const m of x.matches) console.log(m.line + ": " + m.content);
+      if (x.truncated) console.log("[truncated] 只读了前一部分");
+    },
+  }));
+  return 0;
+}
+
+async function cmdPeek(args, ctx) {
+  const p = args.positional[0];
+  if (!p) {
+    const e = new Error("缺少网盘内路径。用法: quark peek <网盘内路径>");
+    e.errno = 2;
+    throw e;
+  }
+  const { client, cred } = makeClient(args.flags);
+  assertLoggedIn(cred);
+  const r = await contentLib.peek(client, { path: p });
+  emit(r, Object.assign({}, ctx, {
+    text: (x) => {
+      console.log("路径:   " + x.path);
+      console.log("大小:   " + x.size + " B");
+      console.log("类型:   " + x.type + "（魔数判定：" + x.headType + "）");
+      console.log("编码:   " + x.encoding);
+      console.log("网盘md5: " + (x.md5 || "(无)") + (x.md5Obfuscated ? "（混淆值，不可用于校验字节）" : ""));
+      for (const line of x.preview || []) console.log("  | " + line);
+    },
+  }));
+  return 0;
+}
+
+async function cmdPreview(args, ctx) {
+  const p = args.positional[0];
+  if (!p) {
+    const e = new Error("缺少网盘内路径。用法: quark preview <网盘内路径>");
+    e.errno = 2;
+    throw e;
+  }
+  const { client, cred } = makeClient(args.flags);
+  assertLoggedIn(cred);
+  const r = await contentLib.preview(client, {
+    path: p,
+    maxBytes: Number(args.flags["max-bytes"]) || undefined,
+  });
+  emit(r, Object.assign({}, ctx, {
+    text: (x) => {
+      console.log("类型: " + x.kind);
+      if (x.note) console.log("说明: " + x.note);
+      if (x.text) console.log(x.text);
+      if (Array.isArray(x.members)) {
+        for (const m of x.members) console.log("  " + m.name + (m.size ? "\t" + m.size : ""));
+      }
+      if (x.pages) console.log("页数: " + x.pages);
+    },
+  }));
+  return 0;
+}
+
+// ── 第 3 批：内容整理 ────────────────────────────────────────────────────
+async function cmdOrganize(args, ctx) {
+  const root = args.positional[0] || "/";
+  const byRaw = String(args.flags.by || "type");
+  const bys = byRaw.split(",").map((s) => s.trim()).filter(Boolean);
+  const known = ["type", "year", "source"];
+  for (const b of bys) {
+    if (!known.includes(b)) {
+      const e = new Error("未知的 --by 维度：" + b + "（可用：" + known.join(" / ") + "）");
+      e.errno = 2;
+      throw e;
+    }
+  }
+  const layout = String(args.flags.layout || "type-year");
+  if (!organizeLib.LAYOUTS.includes(layout)) {
+    const e = new Error("未知的 --layout：" + layout + "（可用：" + organizeLib.LAYOUTS.join(" / ") + "）");
+    e.errno = 2;
+    throw e;
+  }
+  const { client, cred } = makeClient(args.flags);
+  assertLoggedIn(cred);
+
+  const scan = await scanLib.scanTree(client, {
+    root: root,
+    maxDepth: Number(args.flags.depth) || undefined,
+    maxFiles: Number(args.flags["max-files"]) || undefined,
+  });
+  const rules = {
+    byType: bys.includes("type"),
+    byYear: bys.includes("year"),
+    bySource: bys.includes("source"),
+    sourceRoot: root,
+    targetRoot: String(args.flags.target || "/归档"),
+    layout: layout,
+  };
+  const planned = organizeLib.buildPlan(scan.files, rules);
+  const apply = toBool(args.flags.apply);
+  const confirm = toBool(args.flags.yes);
+
+  if (!apply) {
+    emit({
+      dryRun: true,
+      root: root,
+      rules: rules,
+      scannedFiles: scan.files.length,
+      scannedDirs: scan.dirs,
+      partial: scan.partial,
+      summary: planned.summary,
+      plan: planned.plan.slice(0, 50),
+      planTruncated: planned.plan.length > 50,
+      skipped: planned.skipped.slice(0, 20),
+      warnings: planned.warnings,
+      note: "这是计划，尚未移动任何文件。执行需 --apply 且 --yes。",
+    }, Object.assign({}, ctx, {
+      text: (r) => {
+        console.log("[dry-run] 计划移动 " + r.summary.toMove + " 个文件（扫描到 " + r.scannedFiles + " 个）");
+        for (const it of r.plan) console.log("  " + it.from + " → " + it.to);
+        if (r.partial) console.log("⚠️ 扫描不完整 —— 计划只覆盖已扫到的文件");
+        console.log("提示：加 --apply --yes 才会真正移动");
+      },
+    }));
+    return 0;
+  }
+
+  if (!confirm) {
+    const e = new Error("执行整理会真实移动网盘文件，需要显式确认：请加 --yes（与 --apply 一起给）");
+    e.errno = 2;
+    throw e;
+  }
+
+  const applied = await organizeLib.applyPlan(client, planned.plan, { confirm: true });
+  emit(Object.assign({ dryRun: false, root: root, partial: scan.partial }, applied), Object.assign({}, ctx, {
+    text: (r) => {
+      console.log("已移动 " + r.moved + " 个，失败 " + r.failed + " 个");
+      for (const it of r.results || []) {
+        if (it.ok) console.log("  ✓ " + it.from + " → " + it.to);
+        else console.log("  ✗ " + it.from + "：" + (it.error || "失败"));
+      }
+    },
+  }));
+  return applied.failed > 0 ? 9 : 0;
+}
+
+async function cmdDedup(args, ctx) {
+  const root = args.positional[0] || "/";
+  const { client, cred } = makeClient(args.flags);
+  assertLoggedIn(cred);
+  const r = await dedupLib.scanDuplicates(client, {
+    root: root,
+    maxDepth: Number(args.flags.depth) || undefined,
+    maxFiles: Number(args.flags["max-files"]) || undefined,
+  });
+  const keep = String(args.flags.keep || "shortest");
+  const clusters = dedupLib.pickKeepers(r.clusters, { keep: keep });
+  const top = Number(args.flags.top) || 20;
+  emit(Object.assign({}, r, {
+    clusters: clusters.slice(0, top),
+    clustersTruncated: clusters.length > top,
+    keepStrategy: keep,
+    note: "本命令只检测，**不下载、不删除**任何东西。",
+  }), Object.assign({}, ctx, {
+    text: (x) => {
+      console.log("扫描 " + x.scannedFiles + " 个文件，发现 " + x.clusterCount + " 组重复");
+      for (const c of x.clusters) {
+        console.log("  [" + c.size + " B ×" + c.files.length + "] 保留 " + c.keep);
+        for (const f of c.files) console.log("      " + f.path);
+      }
+      console.log("可释放: " + x.wastedBytes + " B");
+      if (x.partial) console.log("⚠️ 扫描不完整 —— 结果只覆盖已扫到的文件");
+    },
+  }));
+  return 0;
+}
+
+// ── 第 3 批：MCP 服务端（stdio + HTTP）────────────────────────────────────
+async function cmdServe(args, ctx) {
+  const wantHttp = toBool(args.flags.http);
+  const httpPort = Number(args.flags.port) || 0;
+  const host = String(args.flags.host || "127.0.0.1");
+
+  let httpHandle = null;
+  if (wantHttp) {
+    const opts = {
+      port: httpPort,
+      host: host,
+      tokenFile: args.flags["token-file"] ? String(args.flags["token-file"]) : undefined,
+    };
+    httpHandle = await mcpLib.startHttpServer(opts);
+    // ⚠️ **令牌本体绝不回显** —— 只报路径与端口。
+    //   令牌等于网盘访问权，回显到 stdout 就是把它送进日志/Agent 上下文。
+    console.error("[quark serve] HTTP 已启动: http://" + httpHandle.host + ":" + httpHandle.port + "/mcp");
+    console.error("[quark serve] 令牌文件: " + (httpHandle.tokenFile || "(未落盘)") + "（令牌本体不打印，请从该文件读取）");
+    console.error("[quark serve] 健康检查: http://" + httpHandle.host + ":" + httpHandle.port + "/health");
+  }
+
+  const server = mcpLib.startServer({ input: process.stdin, output: process.stdout });
+  console.error("[quark serve] MCP stdio 已启动（JSON-RPC 2.0，每行一条消息）");
+
+  // stdio 是长驻服务：等到 stdin 结束才退出。
+  await new Promise((resolve) => {
+    process.stdin.on("end", resolve);
+    process.stdin.on("close", resolve);
+  });
+  if (httpHandle) await httpHandle.close();
+  return 0;
+}
+
 // ── whoami：当前登录态 / profile / 账号信息 ─────────────────────────────
 async function cmdWhoami(args, ctx) {
   const cred = config.resolveCredentials(args.flags.profile);
@@ -1432,6 +1945,17 @@ async function main(argv) {
     case "offline": return cmdOffline(args, ctx);
     case "cp": return cmdCp(args, ctx);
     case "du": return cmdDu(args, ctx);
+    case "index": return cmdIndex(args, ctx);
+    case "ask": return cmdAsk(args, ctx);
+    case "cat": return cmdCat(args, ctx);
+    case "head": return cmdHead(args, ctx);
+    case "tail": return cmdTail(args, ctx);
+    case "grep": return cmdGrep(args, ctx);
+    case "peek": return cmdPeek(args, ctx);
+    case "preview": return cmdPreview(args, ctx);
+    case "organize": return cmdOrganize(args, ctx);
+    case "dedup": return cmdDedup(args, ctx);
+    case "serve": return cmdServe(args, ctx);
     case "whoami": return cmdWhoami(args, ctx);
     case "config": return cmdConfig(args, ctx);
     case "help": return cmdHelp(args, ctx);
