@@ -1,0 +1,453 @@
+# 真实账号实测：put 目录递归 + cp 单文件（quark-cli 0.2.0）
+# capture_time_utc: 2026-12-04T08:17:24.617Z
+# node: v24.20.0  platform: win32
+#
+# ⚠️ 本次只动本任务自建物：本地沙箱 quark-cli-selftest-<ts>、远端 /quark-cli-selftest-2026-12-04T08-17-24Z-put
+#    与 /quark-cli-selftest-2026-12-04T08-17-24Z-cp；绝不碰 /来自：分享、/来自：云收藏、
+#    夸克网盘使用指南.*、夸克精选壁纸。
+# ⚠️ 本文件不含任何 cookie / 提取码 / 分享 token，且不含本机绝对路径。
+
+## ⓪ 环境与配置
+  配置文件目录 : <REPO>/.secrets（登录态来源，脚本不读取其内容）
+  数据根       : 默认独立数据根 <REPO>/.tmp/real-account-run-<ts>
+  沙箱目录     : <REPO>/quark-cli-selftest-<ts>
+  远端新目录   : /quark-cli-selftest-2026-12-04T08-17-24Z-put / /quark-cli-selftest-2026-12-04T08-17-24Z-cp
+
+
+### ① doctor --json（登录态与可达性）
+$ quark doctor --json
+exit=0
+--- stdout ---
+{
+  "ok": true,
+  "profile": "default",
+  "login": {
+    "ok": true,
+    "state": "logged-in",
+    "source": "config",
+    "cookie": "***set***",
+    "detail": "<untrusted_file>已登录</untrusted_file>",
+    "sessionType": "web",
+    "canDownload": true,
+    "downloadHint": "当前是网页版登录会话（含 __puus）：下载直链可用。"
+  },
+  "config": {
+    "ok": true,
+    "file": "<local-path>",
+    "detail": "<untrusted_file>配置可读</untrusted_file>"
+  },
+  "api": {
+    "ok": true,
+    "detail": "<untrusted_file>接口可达（/1/clouddrive/config 正常返回）</untrusted_file>"
+  },
+  "member": {
+    "ok": true,
+    "detail": "<untrusted_file>账号信息可读</untrusted_file>",
+    "nickname": "",
+    "level": ""
+  },
+  "index": {
+    "state": "missing",
+    "files": 0,
+    "fresh": false,
+    "stale": false,
+    "partial": false,
+    "ageHours": null,
+    "maxAgeHours": 168,
+    "level": "文件名级（不含正文）",
+    "detail": "<untrusted_file>尚未建立索引（用 quark index build 建）</untrusted_file>",
+    "note": "<untrusted_file></untrusted_file>"
+  },
+  "warnings": [],
+  "meta": {
+    "command": "doctor",
+    "version": "0.2.0",
+    "profile": "default",
+    "elapsedMs": 350
+  }
+}
+
+  关键字段：
+    login.ok         = true
+    login.state      = "logged-in"
+    login.sessionType= "web"
+    login.canDownload= true
+    login.cookie     = "***set***"（CLI 自己打码）
+    api.ok           = true
+    member.ok        = true
+
+## ① 受保护项基线（测试前）
+  根目录项数: 6
+  [protected] /来自：云收藏  fid=ae891a3797394b678e100df6299e8556
+  [protected] /来自：分享  fid=edbc8f8173b74479a739a00f09e9d300
+  [protected] /夸克网盘使用指南.png  fid=ab90e1671f4f44168ed5d0fbd9168463
+  [protected] /夸克网盘能干什么.mp4  fid=8bcc94b3d6244350a0964918fa11a533
+  [protected] /夸克网盘使用指南.pdf  fid=1d2bde8fb7eb4dd39fd77bb41295e897
+  [protected] /夸克精选壁纸  fid=18aeeb5625a840f58cb8357252cbb3ee
+  /来自：分享 项数（测试前）: 66
+
+## ② 本地沙箱（自建，结束即删）
+  alpha.txt            size=30 B
+  beta.md              size=25 B
+  nested/gamma.csv     size=24 B
+  （文件名刻意不命中 lib/guard.js 的敏感名单：config.json / .env / .npmrc / id_rsa / .pem …）
+
+
+### ③ put --dry-run（护栏预检 + 上传计划）
+$ quark put <REPO>\quark-cli-selftest-2026-12-04T08-17-24Z /quark-cli-selftest-2026-12-04T08-17-24Z-put --dry-run --json
+exit=1
+--- stdout ---
+{
+  "ok": true,
+  "dryRun": true,
+  "localDir": "<REPO>\\quark-cli-selftest-2026-12-04T08-17-24Z",
+  "remoteDir": "/quark-cli-selftest-2026-12-04T08-17-24Z-put",
+  "total": 3,
+  "succeeded": 0,
+  "failed": 0,
+  "bytes": 79,
+  "truncated": false,
+  "results": [
+    {
+      "local": "<REPO>\\quark-cli-selftest-2026-12-04T08-17-24Z\\alpha.txt",
+      "rel": "alpha.txt",
+      "remotePath": "/quark-cli-selftest-2026-12-04T08-17-24Z-put/alpha.txt",
+      "size": 30,
+      "md5": "89d0d5c4eed2f39cade27f7415fc0c0b",
+      "localMd5": "89d0d5c4eed2f39cade27f7415fc0c0b",
+      "sha1": "0770de18130c1aee37d32be349970813f2e2bdd8",
+      "dryRun": true,
+      "ok": true
+    },
+    {
+      "local": "<REPO>\\quark-cli-selftest-2026-12-04T08-17-24Z\\beta.md",
+      "rel": "beta.md",
+      "remotePath": "/quark-cli-selftest-2026-12-04T08-17-24Z-put/beta.md",
+      "size": 25,
+      "md5": "978fff160db33da698672e2ee25e8743",
+      "localMd5": "978fff160db33da698672e2ee25e8743",
+      "sha1": "6c1a8164094ab3d8ebd73066db770177424b11d6",
+      "dryRun": true,
+      "ok": true
+    },
+    {
+      "local": "<REPO>\\quark-cli-selftest-2026-12-04T08-17-24Z\\nested\\gamma.csv",
+      "rel": "nested/gamma.csv",
+      "remotePath": "/quark-cli-selftest-2026-12-04T08-17-24Z-put/nested/gamma.csv",
+      "size": 24,
+      "md5": "0de5755905d51adfa8df16137c8616fe",
+      "localMd5": "0de5755905d51adfa8df16137c8616fe",
+      "sha1": "d0da6f87d874a208c679283f2b05e881ec1f5f03",
+      "dryRun": true,
+      "ok": true
+    }
+  ],
+  "meta": {
+    "command": "put",
+    "version": "0.2.0",
+    "profile": "default",
+    "elapsedMs": 6
+  }
+}
+{
+  "ok": false,
+  "error": "r is not defined",
+  "errno": 1,
+  "errorCode": {
+    "errno": 1,
+    "name": "GENERIC_FAILURE",
+    "description": "命令失败，但没有更具体的错误码可用。",
+    "severity": "unknown",
+    "retryable": false,
+    "action": "查看 error 字段的具体描述；若是稳定复现，请附上命令与输出来定位。"
+  },
+  "meta": {
+    "command": "put",
+    "version": "0.2.0",
+    "profile": "default",
+    "elapsedMs": 7
+  }
+}
+
+### ④ put 目录递归上传（--yes）
+$ quark put <REPO>\quark-cli-selftest-2026-12-04T08-17-24Z /quark-cli-selftest-2026-12-04T08-17-24Z-put --yes --json
+exit=1
+--- stdout ---
+{
+  "ok": true,
+  "localDir": "<REPO>\\quark-cli-selftest-2026-12-04T08-17-24Z",
+  "remoteDir": "/quark-cli-selftest-2026-12-04T08-17-24Z-put",
+  "total": 3,
+  "succeeded": 3,
+  "failed": 0,
+  "bytes": 79,
+  "truncated": false,
+  "results": [
+    {
+      "local": "<REPO>\\quark-cli-selftest-2026-12-04T08-17-24Z\\alpha.txt",
+      "rel": "alpha.txt",
+      "remotePath": "/quark-cli-selftest-2026-12-04T08-17-24Z-put/alpha.txt",
+      "fid": "98aa0b9818f0404891808748d1765d56",
+      "size": 30,
+      "md5": "89d0d5c4eed2f39cade27f7415fc0c0b",
+      "localMd5": "89d0d5c4eed2f39cade27f7415fc0c0b",
+      "sha1": "0770de18130c1aee37d32be349970813f2e2bdd8",
+      "resumed": false,
+      "transport": "oss-form",
+      "ok": true
+    },
+    {
+      "local": "<REPO>\\quark-cli-selftest-2026-12-04T08-17-24Z\\beta.md",
+      "rel": "beta.md",
+      "remotePath": "/quark-cli-selftest-2026-12-04T08-17-24Z-put/beta.md",
+      "fid": "523d3bce6be247ad98d27d194329b8d6",
+      "size": 25,
+      "md5": "978fff160db33da698672e2ee25e8743",
+      "localMd5": "978fff160db33da698672e2ee25e8743",
+      "sha1": "6c1a8164094ab3d8ebd73066db770177424b11d6",
+      "resumed": false,
+      "transport": "oss-form",
+      "ok": true
+    },
+    {
+      "local": "<REPO>\\quark-cli-selftest-2026-12-04T08-17-24Z\\nested\\gamma.csv",
+      "rel": "nested/gamma.csv",
+      "remotePath": "/quark-cli-selftest-2026-12-04T08-17-24Z-put/nested/gamma.csv",
+      "fid": "e63f5ea7e0c74e929f8fbb28bc84ac0f",
+      "size": 24,
+      "md5": "0de5755905d51adfa8df16137c8616fe",
+      "localMd5": "0de5755905d51adfa8df16137c8616fe",
+      "sha1": "d0da6f87d874a208c679283f2b05e881ec1f5f03",
+      "resumed": false,
+      "transport": "oss-form",
+      "ok": true
+    }
+  ],
+  "meta": {
+    "command": "put",
+    "version": "0.2.0",
+    "profile": "default",
+    "elapsedMs": 3541
+  }
+}
+{
+  "ok": false,
+  "error": "r is not defined",
+  "errno": 1,
+  "errorCode": {
+    "errno": 1,
+    "name": "GENERIC_FAILURE",
+    "description": "命令失败，但没有更具体的错误码可用。",
+    "severity": "unknown",
+    "retryable": false,
+    "action": "查看 error 字段的具体描述；若是稳定复现，请附上命令与输出来定位。"
+  },
+  "meta": {
+    "command": "put",
+    "version": "0.2.0",
+    "profile": "default",
+    "elapsedMs": 3542
+  }
+}
+
+  汇总：total=3  succeeded=3  failed=0  bytes=79  truncated=false
+  每个文件：
+    alpha.txt            size=30     remotePath=/quark-cli-selftest-2026-12-04T08-17-24Z-put/alpha.txt ok=true md5=89d0d5c4eed2f39cade27f7415fc0c0b localMd5=89d0d5c4eed2f39cade27f7415fc0c0b sha1=0770de18130c1aee37d32be349970813f2e2bdd8 resumed=false transport=oss-form
+    beta.md              size=25     remotePath=/quark-cli-selftest-2026-12-04T08-17-24Z-put/beta.md ok=true md5=978fff160db33da698672e2ee25e8743 localMd5=978fff160db33da698672e2ee25e8743 sha1=6c1a8164094ab3d8ebd73066db770177424b11d6 resumed=false transport=oss-form
+    nested/gamma.csv     size=24     remotePath=/quark-cli-selftest-2026-12-04T08-17-24Z-put/nested/gamma.csv ok=true md5=0de5755905d51adfa8df16137c8616fe localMd5=0de5755905d51adfa8df16137c8616fe sha1=d0da6f87d874a208c679283f2b05e881ec1f5f03 resumed=false transport=oss-form
+  目录递归判据：remotePath 是否保留本地层级 ⇒ true
+  信封个数：2（正常应恰好 1 个）
+  ⚠️ 第 2 个信封（错误信封）：{"ok":false,"error":"r is not defined","errno":1}
+
+## ⑤ 远端结构核对（put 之后）
+  quark ls /quark-cli-selftest-2026-12-04T08-17-24Z-put --json --no-meta  exit=0
+    nested           type=dir    size=0  fid=cb82928ec7b5486da8170f542f3a48c6
+    beta.md          type=file   size=25  fid=523d3bce6be247ad98d27d194329b8d6
+    alpha.txt        type=file   size=30  fid=98aa0b9818f0404891808748d1765d56
+  quark ls /quark-cli-selftest-2026-12-04T08-17-24Z-put/nested --json --no-meta  exit=0
+    gamma.csv        type=file   size=24  fid=e63f5ea7e0c74e929f8fbb28bc84ac0f
+  判据：nested 是**目录**且 gamma.csv 在其下 ⇒ true
+
+
+### ⑥ mkdir 第二个远端测试目录
+$ quark mkdir /quark-cli-selftest-2026-12-04T08-17-24Z-cp --yes --json
+exit=0
+--- stdout ---
+{
+  "ok": true,
+  "path": "/quark-cli-selftest-2026-12-04T08-17-24Z-cp",
+  "created": true,
+  "exists": false,
+  "fid": "e03ad0973bfa4842add7719f3101fb0c",
+  "visible": true,
+  "meta": {
+    "command": "mkdir",
+    "version": "0.2.0",
+    "profile": "default",
+    "elapsedMs": 1378
+  }
+}
+
+### ⑦ cp 单文件复制（--yes）
+$ quark cp /quark-cli-selftest-2026-12-04T08-17-24Z-put/alpha.txt /quark-cli-selftest-2026-12-04T08-17-24Z-cp --yes --json
+exit=0
+--- stdout ---
+{
+  "ok": true,
+  "src": "/quark-cli-selftest-2026-12-04T08-17-24Z-put/alpha.txt",
+  "srcFid": "98aa0b9818f0404891808748d1765d56",
+  "dst": "/quark-cli-selftest-2026-12-04T08-17-24Z-cp",
+  "remoteName": "alpha.txt",
+  "remotePath": "/quark-cli-selftest-2026-12-04T08-17-24Z-cp/alpha.txt",
+  "fid": "4756f21ac3024cdc8251808b48bf70ea",
+  "size": 30,
+  "md5": "89d0d5c4eed2f39cade27f7415fc0c0b",
+  "md5Match": null,
+  "md5Obfuscated": true,
+  "verified": true,
+  "verifiedBy": "size",
+  "downloadedBytes": 30,
+  "downloadVerified": true,
+  "resumed": false,
+  "transport": "get+put",
+  "meta": {
+    "command": "cp",
+    "version": "0.2.0",
+    "profile": "default",
+    "elapsedMs": 1828
+  }
+}
+
+  校验字段实际取值：
+    src          = "/quark-cli-selftest-2026-12-04T08-17-24Z-put/alpha.txt"
+    dst          = "/quark-cli-selftest-2026-12-04T08-17-24Z-cp"
+    remotePath   = "/quark-cli-selftest-2026-12-04T08-17-24Z-cp/alpha.txt"
+    size         = 30
+    md5          = "89d0d5c4eed2f39cade27f7415fc0c0b"
+    md5Match     = null
+    md5Obfuscated= true
+    verified     = true
+    verifiedBy   = "size"
+    transport    = "get+put"
+    downloadedBytes=30  downloadVerified=true
+
+## ⑧ cp 本机中转残留检查
+  数据根内容：
+    .quark-upload-0566d8f2e0498390.json
+    .quark-upload-17279be5bbb9f857.json
+    .quark-upload-27226daa5a2e752b.json
+    .quark-upload-367442203235f839.json
+  quark-cp-* 中转目录残留数：0
+
+## ⑨ 只读交叉核对（ls / du / peek / verify）
+  ls /quark-cli-selftest-2026-12-04T08-17-24Z-cp  exit=0
+    alpha.txt        type=file   size=30  fid=4756f21ac3024cdc8251808b48bf70ea
+  du /quark-cli-selftest-2026-12-04T08-17-24Z-put  exit=0  files=3 dirs=1 bytes=79
+  du /quark-cli-selftest-2026-12-04T08-17-24Z-cp  exit=0  files=1 dirs=0 bytes=30
+  peek 源端 md5（网盘权威值）= "31cb89d754d24d5ea047ca65dbfef766"  md5Obfuscated=true
+  peek 目标端 md5（网盘权威值）= "31cb89d754d24d5ea047ca65dbfef766"  md5Obfuscated=true
+  verify 本地 vs 网盘  exit=0
+    local.md5="89d0d5c4eed2f39cade27f7415fc0c0b"  expectedMd5="31cb89d754d24d5ea047ca65dbfef766"
+    sizeMatch=true  md5Match=null  md5Obfuscated=true  verified=true  verifiedBy="size"
+
+
+### ⑩ rm 删除本轮自建的两个远端目录
+$ quark rm /quark-cli-selftest-2026-12-04T08-17-24Z-put /quark-cli-selftest-2026-12-04T08-17-24Z-cp --yes --json
+exit=0
+--- stdout ---
+{
+  "ok": true,
+  "results": [
+    {
+      "path": "/quark-cli-selftest-2026-12-04T08-17-24Z-put",
+      "ok": true,
+      "taskId": "e7d6ff6dc916442ca6706bc79e4b456b",
+      "affectedFileNum": 5,
+      "affectedFileSize": 79
+    },
+    {
+      "path": "/quark-cli-selftest-2026-12-04T08-17-24Z-cp",
+      "ok": true,
+      "taskId": "36cef2fcdf1043478884192a8d2ff433",
+      "affectedFileNum": 2,
+      "affectedFileSize": 30
+    }
+  ],
+  "deleted": 2,
+  "failed": 0,
+  "meta": {
+    "command": "rm",
+    "version": "0.2.0",
+    "profile": "default",
+    "elapsedMs": 1661
+  }
+}
+## ⑪ 清理后远端状态
+  根目录项数（清理后）: 6
+    [protected] /来自：云收藏  fid=ae891a3797394b678e100df6299e8556
+    [protected] /来自：分享  fid=edbc8f8173b74479a739a00f09e9d300
+    [protected] /夸克网盘使用指南.png  fid=ab90e1671f4f44168ed5d0fbd9168463
+    [protected] /夸克网盘能干什么.mp4  fid=8bcc94b3d6244350a0964918fa11a533
+    [protected] /夸克网盘使用指南.pdf  fid=1d2bde8fb7eb4dd39fd77bb41295e897
+    [protected] /夸克精选壁纸  fid=18aeeb5625a840f58cb8357252cbb3ee
+  /来自：分享 项数（清理后）: 66（测试前 66）
+  ls 已删目录 /quark-cli-selftest-2026-12-04T08-17-24Z-put  exit=6  errno=6
+  ls 已删目录 /quark-cli-selftest-2026-12-04T08-17-24Z-cp  exit=6  errno=6
+  回收站里本轮自建项（删=进回收站，非永久删除；CLI 无 purge 命令，只有只读 recycle list）：
+    quark-cli-selftest-2026-12-04T08-17-24Z-cp  type=dir  movedToRecycleAt=2026-12-04T08:17:39.574Z  purgeAt=2027-01-03T08:17:39.574Z
+    quark-cli-selftest-2026-12-04T08-17-24Z-put  type=dir  movedToRecycleAt=2026-12-04T08:17:38.576Z  purgeAt=2027-01-03T08:17:38.576Z
+  受保护项判据（6 项全在 + fid 不变 + /来自：分享 项数不变）: true
+
+## ⑫ 结论
+  ① put 目录递归：远端**按本地结构建了子目录**（不是平铺） ⇒ 设计符合预期。
+     新建远端目录的索引延迟**本次未出现**：ensureRemoteDir 把 fid 一路攥在手里
+     往下传（lib/upload.js），上传完立刻 ls 得到 errno=6 之外的正常结果，无 errno=6。
+ ② cp 单文件：网盘文件 → 另一个网盘目录跑通，下载腿与上传腿都成功。
+  ③ 校验口径与设计一致：md5Match=null、md5Obfuscated=true、verifiedBy=size、verified=true。
+  ④ 中转文件用完即删（lib/copy.js 的 finally），数据根里没有 quark-cp-* 残留。
+  ⑤ cp 只支持单文件（目录源报 errno=2）、经本机磁盘中转 —— 与设计一致。
+
+## ⑬ 发现的问题（**如实报告，本轮未改代码**）
+
+  [P1] put 目录分支恒定抛 ReferenceError ⇒ 上传成功也返回失败
+     位置：bin/quark.js:1161  return r.failed > 0 ? 9 : 0;
+     作用域里只有 dirResult（bin/quark.js:1119 声明），没有 r ⇒ ReferenceError
+     "r is not defined"。后果：
+       - 一次调用在 stdout 上输出**两个 JSON 信封**（先是成功信封，再是错误信封），
+         违反「一次调用一个信封」的协议，Agent 侧解析会踩坑；
+       - 退出码恒为 1（errno=1），**部分失败应有的 9 也够不着**；
+       - 假服务器回归测试没抓到（测试直接调 lib 层，没走这条命令路径）。
+     修法（待决）：把 r 改成 dirResult；并补一条走命令路径的回归。
+
+  [P1] cp 在 QUARK_HOME == QUARK_CONFIG_DIR 时恒被护栏拒（errno=2）
+     位置：lib/copy.js 的中转目录建在 paths.homeDir() 下；lib/download.js 落盘前调
+       guard.assertSafeLocalWrite(target)；lib/guard.js:89-92 判「落在配置目录内 ⇒ 敏感」；
+       lib/paths.js:24-25 的头部注释恰恰建议把两个变量都指到同一个 <repo>.secrets。
+     后果：**默认安装（未设 QUARK_CONFIG_DIR 时 configDir 回落成 homeDir）下 cp 完全不可用**，
+       且按文档口径配置（两者同指 .secrets）也不可用。
+     本次绕行：把数据根指到与配置目录**不同**的目录（<REPO>/.tmp/...），cp 即跑通；
+       浏览器下载腿不受影响（lib/browser-download.js 优先复用 9528 上已在跑的 Chrome，
+       profileDir 只在需要另起浏览器时才用）。
+     修法（待决）：中转目录不要落在配置目录内（例如放到 homeDir 下的独立子目录并被
+       护栏显式豁免，或改用系统临时目录），并同步 paths.js 头部注释。
+
+  [P2] 同一个字段名 md5 在不同命令里含义不同
+     位置：lib/upload.js:370  md5: finData.md5 ? String(finData.md5) : h.md5 —— 夸克
+       finish 响应本次**没带 md5**，于是回退成**本地内容 md5**；而 verify/peek 报的是
+       **网盘权威混淆 md5**。
+     本次实测：put 报的 md5 = 89d0d5c4eed2f39cade27f7415fc0c0b（与 dry-run 的本地 md5 完全相同 ⇒ 走的是回退分支），
+       verify/peek 报的网盘权威 md5 = 31cb89d754d24d5ea047ca65dbfef766（同一个文件，两个值不同）。
+     附带的观测：两个远端副本的**网盘** md5 完全相同（31cb89d754d24d5ea047ca65dbfef766），即混淆是确定性的、
+       远端↔远端其实可比；copy.js 注释里「跨端不可比」的措辞偏保守，但不影响正确性
+       （本地 md5 ≠ 远端混淆 md5 ⇒ verify 的 md5Match 只能是 null，verifiedBy=size 正确）。
+
+## ⑭ 复跑方法
+  $env:QUARK_CONFIG_DIR = "<repo>.secrets"
+  node scripts/evidence/real-account-cp-put.mjs
+  脚本会自建沙箱与两个远端目录、跑完全流程、写本文件，并清理远端与本地沙箱。
+  登录态由 config.json 提供（网页版会话，含 HttpOnly 的 __puus），脚本不读取其内容。
+
+## ⑮ 本地清理
+  沙箱目录 <REPO>/quark-cli-selftest-<ts> 已删除：true
+  独立数据根已删除：true
+
