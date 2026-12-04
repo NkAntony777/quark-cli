@@ -23,6 +23,8 @@ const config = require("../lib/config");
 const paths = require("../lib/paths");
 const { createClient } = require("../lib/api");
 const shareLib = require("../lib/share");
+const shareManage = require("../lib/share-manage");
+const commandsLib = require("../lib/commands");
 const filesLib = require("../lib/files");
 const downloadLib = require("../lib/download");
 const doctorLib = require("../lib/doctor");
@@ -32,53 +34,26 @@ const VERSION = require("../package.json").version;
 /** 全局选项（可放命令前后）。 */
 const GLOBAL_FLAGS = new Set([
   "json", "no-meta", "verbose", "quiet", "help", "version",
+  // profile 必须在全局：原来它只在 login 的选项表里，
+  // 于是 `quark doctor --profile work` 的 profile 被当成未知选项丢掉。
+  "profile", "json-file",
 ]);
 
-/** 各命令自己的选项。 */
-const COMMAND_FLAGS = {
-  transfer: new Set(["pwd", "dry-run", "yes", "target-dir"]),
-  search: new Set(["regex", "limit", "max-files", "max-depth"]),
-  ls: new Set(["limit", "page-size"]),
-  get: new Set(["output", "resume", "force", "chunk-size"]),
-  doctor: new Set([]),
-  verify: new Set(["path"]),
-  error: new Set(["verbose"]),
-  login: new Set(["profile", "qr", "port", "timeout"]),
-  profile: new Set([]),
-  version: new Set([]),
-};
+/**
+ * 各命令自己的选项。
+ *
+ * 口径：**从命令目录派生**（lib/commands.js 是唯一事实来源），
+ * 避免"USAGE 里写了、代码里没有"的漂移（历史上出现过 --target-dir）。
+ */
+const COMMAND_FLAGS = commandsLib.commandFlags();
 
 const BOOLEAN_FLAGS = new Set([
   "json", "no-meta", "verbose", "quiet", "help", "version",
   "dry-run", "yes", "regex", "resume", "force",
 ]);
 
-const USAGE = `夸克网盘 CLI v${VERSION}（与 bdp 同口径）
-
-用法：
-  quark transfer <url> [--pwd CODE] [--dry-run] [--yes]   分享转存到网盘根目录
-  quark search <keyword> [--regex] [--limit N]            按名字找网盘内路径
-  quark ls [path]                                          列目录（单文件路径也能列）
-  quark get <path> [-o dir] [--resume] [--force]           分块下载 + size 校验 + 续传
-  quark doctor                                              体检（登录态/接口/配置）
-  quark error <code>                                       离线查结构化错误码
-  quark login                                               从环境变量/标准输入写入登录态
-  quark profile                                             列出 profile（凭据掩码）
-
-全局选项：
-  --json            输出 JSON 信封（Agent 用）
-  --no-meta         不带 meta 字段
-  --profile NAME    选择 profile（默认 default）
-  --verbose         错误详情里附内部排查细节
-  --quiet           少打印几行
-  -h, --help        本帮助
-  -v, --version     版本号
-
-退出码：
-  0 成功 / 1 一般失败 / 2 用法错误 / 3 未登录 / 5 校验失败 / 6 路径不存在 /
-  7 提取码错误 / 8 需要人工介入 / 9 批量部分失败 / 10 网络 / 11 限流 /
-  12 直链过期 / 13 分享失效 / 15 下载中断 / 16 不支持
-`;
+// 命令总览文本**不在这里写死**：由 lib/commands.js 的命令目录生成，
+// 保证"帮助里写的"与"代码里支持的"是同一份来源。
 
 /**
  * 解析命令行参数。
@@ -209,6 +184,11 @@ function fail(err, ctx) {
     errorCode: code,
   };
   if (err && err.remoteCode !== undefined) payload.remoteCode = err.remoteCode;
+  // 错误对象可以带"补充字段"（如 help 未知命令时的 available 列表）——
+  // 这些字段同样要过脱敏闸（emit 里统一处理）。
+  if (err && err.extra && typeof err.extra === "object") {
+    for (const k of Object.keys(err.extra)) payload[k] = err.extra[k];
+  }
   emit(payload, ctx);
   if (!ctx.json) {
     console.error("[ERROR] " + message);
@@ -564,6 +544,278 @@ async function cmdProfile(args, ctx) {
   return 0;
 }
 
+
+// ── share：分享管理（建 / 取消 / 列）────────────────────────────────────
+//
+// 口径对齐 bdp 的 `bdp share`：顶层命令 + 子动作 set / cancel / list，
+// **缺省动作是 list**。bdp 的 share set 走 --yes 闸门；本 CLI 同样要求 --yes。
+async function cmdShare(args, ctx) {
+  const action = args.positional[0] || "list";
+  const { client, cred } = makeClient(args.flags);
+  assertLoggedIn(cred);
+
+  if (action === "list") {
+    const result = await shareManage.listShares(client, {
+      page: Number(args.flags.page) || 1,
+      size: Number(args.flags.limit) || 50,
+    });
+    emit(result, Object.assign({}, ctx, {
+      text: (r) => {
+        if (!r.shares.length) {
+          console.log("没有分享。");
+          return;
+        }
+        for (const s of r.shares) {
+          console.log(
+            "[" + s.index + "] " + (s.title || "(无标题)") +
+            "  shareId:" + s.shareId +
+            "  " + (s.expiredLabel || "") +
+            (s.hasPasscode ? "  提取码: (已设置，不回显)" : "")
+          );
+          if (s.link) console.log("      " + s.link);
+        }
+        console.log("共 " + r.count + " 个分享（本页，总共 " + r.total + "）。");
+      },
+    }));
+    return 0;
+  }
+
+  if (action === "cancel") {
+    const ids = args.positional.slice(1);
+    if (!ids.length) {
+      const e = new Error("缺少 shareId。用法: quark share cancel <shareId>...");
+      e.errno = 2;
+      throw e;
+    }
+    const result = await shareManage.cancelShares(client, ids);
+    emit(result, Object.assign({}, ctx, {
+      text: (r) => {
+        for (const id of r.cancelled) console.log("已取消分享 " + id);
+        console.log("共取消 " + r.count + " 个。");
+      },
+    }));
+    return 0;
+  }
+
+  if (action === "set") {
+    const target = args.positional[1];
+    if (!target) {
+      const e = new Error(
+        "缺少网盘内路径。用法: quark share set <path> [--pwd CODE] [--expire-days N] [--yes]"
+      );
+      e.errno = 2;
+      throw e;
+    }
+    // 提取码来源：--pwd 优先；否则环境变量 QUARK_PWD（与 transfer 同款）。
+    // 不给码 = 公开分享；给了码 = 带码分享（url_type=private）。
+    const pwdFromEnv = typeof process.env.QUARK_PWD === "string" ? process.env.QUARK_PWD : undefined;
+    const passcode = typeof args.flags.pwd === "string" ? args.flags.pwd : pwdFromEnv;
+    if (passcode) sanitize.registerSecret(String(passcode));
+
+    const days = args.flags["expire-days"] === undefined ? 1 : Number(args.flags["expire-days"]);
+    const result = await shareManage.createShare(client, {
+      path: target,
+      passcode,
+      expireDays: Number.isFinite(days) ? days : 1,
+      dryRun: toBool(args.flags["dry-run"]),
+      confirm: toBool(args.flags.yes),
+    });
+    emit(result, Object.assign({}, ctx, {
+      text: (r) => {
+        if (r.dryRun) {
+          console.log("[dry-run] 将创建分享：" + r.path + "（" + r.expiredLabel + "，" +
+            (r.hasPasscode ? "带码" : "公开") + "）未实际创建");
+          return;
+        }
+        console.log("分享创建成功：" + (r.link || "(链接需用 share list 复核)"));
+        console.log("  shareId:" + r.shareId);
+        console.log("  标题:" + r.title);
+        console.log("  有效期:" + r.expiredLabel);
+        if (r.hasPasscode) console.log("  提取码: (已设置，不回显)");
+      },
+    }));
+    return 0;
+  }
+
+  const e = new Error("未知 share 动作：" + action + "（可用：set / cancel / list）");
+  e.errno = 2;
+  throw e;
+}
+
+// ── whoami：当前登录态 / profile / 账号信息 ─────────────────────────────
+async function cmdWhoami(args, ctx) {
+  const cred = config.resolveCredentials(args.flags.profile);
+  const out = {
+    loggedIn: Boolean(cred.cookie),
+    cookie: cred.cookie ? "***set***" : "",
+    cookieSource: cred.source,
+    profile: cred.profile,
+    configFile: config.CONFIG_FILE,
+    apiBase: cred.apiBase || "",
+  };
+  if (cred.cookie) {
+    sanitize.registerSecret(cred.cookie);
+    const { client } = makeClient(args.flags);
+    try {
+      const m = await client.member();
+      out.account = {
+        memberType: m && m.member_type ? String(m.member_type) : "",
+        accStatus: m && m.acc_status !== undefined ? Number(m.acc_status) : null,
+        useCapacity: m && m.use_capacity !== undefined ? Number(m.use_capacity) : null,
+        totalCapacity: m && m.total_capacity !== undefined ? Number(m.total_capacity) : null,
+      };
+    } catch (e) {
+      // 账号信息读不到不影响"我是谁"的结论（登录态由 cookie 决定），
+      // 但要如实说明，不能假装读到了。
+      out.account = { error: e && e.message ? String(e.message) : String(e) };
+    }
+  }
+  emit(out, Object.assign({}, ctx, {
+    text: (r) => {
+      console.log("登录态: " + (r.loggedIn ? "已登录" : "未登录") + "（来源 " + r.cookieSource + "）");
+      console.log("Cookie: " + (r.cookie || "(未设置)"));
+      console.log("Profile: " + r.profile);
+      console.log("配置:   " + r.configFile);
+      if (r.account && !r.account.error) {
+        console.log("账号:   " + (r.account.memberType || "(未知)") +
+          "  容量 " + (r.account.useCapacity === null ? "?" : r.account.useCapacity) + "/" +
+          (r.account.totalCapacity === null ? "?" : r.account.totalCapacity));
+      } else if (r.account && r.account.error) {
+        console.log("账号:   读取失败：" + r.account.error);
+      }
+    },
+  }));
+  return 0;
+}
+
+// ── config：查看配置 / 改可写项 ────────────────────────────────────────
+//
+// 可写项白名单（凭据类一律拒绝，必须走 quark login）：
+//   userAgent / apiBase / activeProfile
+const CONFIG_WRITABLE = {
+  userAgent: { scope: "profile", validate: (v) => (v.length > 0 && v.length <= 512 ? null : "userAgent 必须是 1..512 字符") },
+  apiBase: { scope: "profile", validate: (v) => (/^https?:\/\//i.test(v) ? null : "apiBase 必须以 http:// 或 https:// 开头") },
+  activeProfile: { scope: "global", validate: (v) => (config.PROFILE_NAME_RE.test(v) ? null : "profile 名非法（只允许字母数字开头，含 . _ -，最长 64 字符）") },
+};
+const CONFIG_CREDENTIAL_KEYS = new Set(["cookie", "cookies", "stoken", "token", "passcode", "pwd", "password", "secret"]);
+
+async function cmdConfig(args, ctx) {
+  const setKey = args.flags.set;
+  if (setKey !== undefined && setKey !== true) {
+    const key = String(setKey);
+    const value = args.positional[0] === undefined ? "" : String(args.positional[0]);
+    if (!value) {
+      const e = new Error("缺少要写入的值。用法: quark config --set <key> <value>");
+      e.errno = 2;
+      throw e;
+    }
+    if (CONFIG_CREDENTIAL_KEYS.has(key.toLowerCase())) {
+      const e = new Error(
+        "凭据类配置项（" + key + "）不能用 --set 改：请用 quark login 写入登录态。"
+      );
+      e.errno = 2;
+      throw e;
+    }
+    const spec = CONFIG_WRITABLE[key];
+    if (!spec) {
+      const e = new Error(
+        "不可写的配置项：" + key + "（可写：" + Object.keys(CONFIG_WRITABLE).join(" / ") + "）"
+      );
+      e.errno = 2;
+      throw e;
+    }
+    const problem = spec.validate(value);
+    if (problem) {
+      const e = new Error("配置项 " + key + " 的值不合法：" + problem);
+      e.errno = 2;
+      throw e;
+    }
+
+    const all = config.load();
+    const prev = key === "activeProfile"
+      ? String(all.activeProfile || "")
+      : String((all.profiles && all.profiles[config.defaultProfile()] && all.profiles[config.defaultProfile()][key]) || "");
+    if (key === "activeProfile") {
+      all.activeProfile = value;
+    } else {
+      const pname = config.defaultProfile();
+      if (!all.profiles || typeof all.profiles !== "object") all.profiles = {};
+      if (!all.profiles[pname] || typeof all.profiles[pname] !== "object") all.profiles[pname] = {};
+      all.profiles[pname][key] = value;
+    }
+    config.save(all, { force: true });
+    emit({
+      updated: key,
+      value,
+      previous: prev,
+      scope: key === "activeProfile" ? "global" : "profile:" + config.defaultProfile(),
+      file: config.CONFIG_FILE,
+    }, Object.assign({}, ctx, {
+      text: (r) => console.log("已更新 " + r.updated + "（scope " + r.scope + "）→ " + r.value),
+    }));
+    return 0;
+  }
+
+  // 查看模式
+  const cred = config.resolveCredentials(args.flags.profile);
+  const all = config.load();
+  const profiles = (all && typeof all.profiles === "object" && all.profiles) || {};
+  const rows = Object.keys(profiles).map((name) => {
+    const entry = profiles[name] || {};
+    return {
+      profile: name,
+      cookie: entry.cookie ? "***set***" : "",
+      userAgent: entry.userAgent ? String(entry.userAgent) : "",
+      apiBase: entry.apiBase ? String(entry.apiBase) : "",
+    };
+  });
+  emit({
+    configFile: config.CONFIG_FILE,
+    activeProfile: String(all.activeProfile || ""),
+    profile: cred.profile,
+    cookie: cred.cookie ? "***set***" : "",
+    cookieSource: cred.source,
+    apiBase: cred.apiBase || "",
+    userAgent: cred.userAgent || "",
+    profiles: rows,
+  }, Object.assign({}, ctx, {
+    text: (r) => {
+      console.log("配置文件: " + r.configFile);
+      console.log("当前 profile: " + r.profile + "（来源 " + r.cookieSource + "）");
+      console.log("Cookie: " + (r.cookie || "(未设置)"));
+      console.log("apiBase: " + (r.apiBase || "(默认)"));
+      for (const p of r.profiles) {
+        console.log("  - " + p.profile + "  cookie=" + (p.cookie || "(未设置)"));
+      }
+    },
+  }));
+  return 0;
+}
+
+// ── help：总览 / 单命令详情页 ──────────────────────────────────────────
+async function cmdHelp(args, ctx) {
+  const name = args.positional[0];
+  if (!name) {
+    const overview = commandsLib.buildOverview(VERSION);
+    emit(overview, Object.assign({}, ctx, {
+      text: (r) => console.log(r.usage),
+    }));
+    return 0;
+  }
+  const cmd = commandsLib.getCommand(name);
+  if (!cmd) {
+    const e = new Error("未知命令：" + name);
+    e.errno = 2;
+    e.extra = { available: commandsLib.listCommands() };
+    throw e;
+  }
+  const detail = commandsLib.toJson(cmd);
+  emit(detail, Object.assign({}, ctx, {
+    text: (r) => console.log(commandsLib.buildCommandText(cmd)),
+  }));
+  return 0;
+}
+
 // ── 主流程 ───────────────────────────────────────────────────────────
 
 async function main(argv) {
@@ -586,10 +838,15 @@ async function main(argv) {
     return 0;
   }
   if (!args.command || toBool(flags.help)) {
+    // `quark --help` → 总览；`quark <cmd> --help` → 该命令的详情页。
+    // 两者都从命令目录生成（lib/commands.js 是唯一事实来源）。
+    if (args.command && toBool(flags.help)) {
+      return cmdHelp({ positional: [args.command], flags }, ctx);
+    }
     if (json) {
-      emit({ version: VERSION, commands: Object.keys(COMMAND_FLAGS), usage: USAGE }, ctx);
+      emit(commandsLib.buildOverview(VERSION), ctx);
     } else {
-      console.log(USAGE);
+      console.log(commandsLib.buildUsage(VERSION));
     }
     return toBool(flags.help) ? 0 : 1;
   }
@@ -604,6 +861,10 @@ async function main(argv) {
     case "error": return cmdError(args, ctx);
     case "login": return cmdLogin(args, ctx);
     case "profile": return cmdProfile(args, ctx);
+    case "share": return cmdShare(args, ctx);
+    case "whoami": return cmdWhoami(args, ctx);
+    case "config": return cmdConfig(args, ctx);
+    case "help": return cmdHelp(args, ctx);
     default: {
       const e = new Error("未知命令：" + args.command + "（用 quark --help 看用法）");
       e.errno = 2;

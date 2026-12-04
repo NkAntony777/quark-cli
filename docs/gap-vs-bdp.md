@@ -7,16 +7,20 @@
 > 计数可复算：bdp 侧从 `baiduwangpan-cli/bin/bdp.js` 的 `^cmds.<name> =` 去重抽取（41 条）；
 > quark-cli 侧从本仓 `bin/quark.js` 的命令分发抽取（9 条）。分类覆盖 41/41、无重复。
 
-## 计数（现算，2026-12-04）
+## 计数（现算，2026-12-04，P1 批次落地后重算）
 
 | 项 | 数 |
 |---|---|
 | bdp 顶层命令（`bin/bdp.js` 的 `cmds.*` 去重计数） | **41** |
-| quark-cli 命令（本仓 `bin/quark.js` 分发） | **9** |
-| 其中与 bdp 同名同义、已对齐 | **8** |
+| quark-cli 命令（本仓 `lib/commands.js` 命令目录） | **13**（P1 前 9，P1 新增 4） |
+| 其中与 bdp 同名同义、已对齐 | **12**（P1 前 8，P1 新增 `share`/`whoami`/`config`/`help`） |
 | quark-cli 独有（bdp 无等价物） | **1**（`verify`） |
 | 百度群聊专有（夸克无对应能力，N/A） | **7** |
-| 夸克侧**待补齐** | **26** |
+| 夸克侧**待补齐** | **22**（P1 前 26，P1 补齐 4） |
+
+> 计数口径：quark-cli 侧从 `lib/commands.js` 的命令目录取（**唯一事实来源**，
+> 分发、`--help`、`help <cmd>` 都读它），不再从 `bin/quark.js` 的 switch 里数 ——
+> 后者会漏掉子动作（如 `share` 下的 set/cancel/list）。
 
 ## 一、已对齐（8）
 
@@ -30,6 +34,10 @@
 | `error [<code>]` | `error <code>` | 23 条结构化错误码 |
 | `login` | `login [--qr]` | `--qr` 扫码登录（专用 Chrome + CDP） |
 | `profile list` | `profile` | 凭据掩码 |
+| `share set` / `share cancel` / `share list` | `share set` / `share cancel` / `share list` | **P1 已补齐**：顶层 `share` + 三动作，缺省动作 = `list`；`set` 走 `--yes` 闸门。夸克侧建分享是**异步任务**，链接要回查 `mypage/detail` |
+| `whoami` | `whoami` | **P1 已补齐**：登录态 + profile + 账号信息；凭证明文永不出现 |
+| `config` | `config` | **P1 已补齐**：无子命令；查看 或 `--set <key> <value>`；凭据类键拒绝 `--set` |
+| `help` | `help [command]` | **P1 已补齐**：总览 + 单命令详情页（NOTE/USAGE/OPTIONS/EXAMPLES）；未知命令回 `available[]` |
 
 ## 二、quark-cli 独有（1）
 
@@ -46,7 +54,8 @@
 | `POST /1/clouddrive/file/move`（bundle 已见：`{action_type, to_pdir_fid, filelist, exclude_fids}`） | 未实测 |
 | `POST /1/clouddrive/file/delete`（bundle 已见） | 未实测 |
 | 上传链 `file/upload/pre` → `file/upload/auth` → OSS 直传 → `file/upload/finish`（bundle 已见全链） | 未实测（最复杂的一块） |
-| 建目录 | bundle 里**没看到** mkdir 类端点 → 需确认（可能靠上传时指定 dir 参数） |
+| 建目录 | ✅ **已找到**：`POST /1/clouddrive/file` body `{pdir_fid, file_name, dir_path, dir_init_lock}`（bundle index.js 偏移 33800 窗口）。**原"没看到"是未经检索的判断，已修正** |
+| 改名 / 移动 / 删除 | ✅ **已找到**：`file/rename` `{fid,file_name}`、`file/move` `{action_type,to_pdir_fid,filelist,exclude_fids}`、`file/delete` `{action_type,filelist,exclude_fids}` |
 
 ### B. 免下载读取类（6）：`cat` `head` `tail` `grep` `peek` `preview`
 
@@ -62,15 +71,18 @@
 | `GET /1/clouddrive/member`（已实测，含 `total_capacity` / `use_capacity`） | 可实现 |
 | `du`：递归 `file/sort` 汇总（已实测可用） | 可实现 |
 
-### D. 分享管理（2）：`share set` `shared list`
+### D. 分享管理（2）：`share set` `shared list` —— ✅ **P1 已补齐**
 
 | 夸克侧接口依据 | 状态 |
 |---|---|
-| `POST /1/clouddrive/share`（本轮**已实测**：建带码分享成功） | 已验证 |
-| `GET /1/clouddrive/share/mypage/detail`（本轮**已实测**：列出我的分享） | 已验证 |
-| `POST /1/clouddrive/share/delete` / 页面「取消分享」（本轮**已实测**：删除成功） | 已验证 |
+| `POST /1/clouddrive/share`（**已实测**：建分享成功；返回异步任务信封） | 已验证 |
+| `GET /1/clouddrive/share/mypage/detail`（**已实测**：列出我的分享） | 已验证 |
+| `POST /1/clouddrive/share/delete`（**已实测**：取消分享成功） | 已验证 |
 
-⇒ 这一族基本是**已具备的接口**，缺的只是 CLI 命令外壳，性价比最高。
+⇒ CLI 外壳已落地（`quark share set|cancel|list`），证据见
+`docs/evidence/2026-12-04T00-40-00Z_share_endpoints.txt`。
+实测踩出的三个坑已写进实现注释：**建分享是异步任务**、**服务端覆盖 title**、
+**提取码由使用者自备**。
 
 ### E. 离线下载（1）：`offline add`
 
@@ -91,13 +103,13 @@
 |---|---|
 | 与网盘无关（本地 SQLite FTS5 索引） | 可实现；`ask` 需覆盖中文分词 |
 
-### H. 配置与诊断（3）：`whoami` `config` `help <command>`
+### H. 配置与诊断（3）：`whoami` `config` `help <command>` —— ✅ **P1 已补齐**
 
 | 夸克侧接口依据 | 状态 |
 |---|---|
-| `whoami`：查 `member`（已实测） | 易实现 |
-| `config`：读/写配置（quark-cli 已有 config.js） | 易实现 |
-| `help <command>`：结构化单命令详情（`--json`） | 易实现（quark-cli 现在只有整体 `--help`） |
+| `whoami`：查 `member`（已实测） | ✅ 已实现（P1） |
+| `config`：读/写配置（quark-cli 已有 config.js） | ✅ 已实现（P1）：可写键白名单 `userAgent`/`apiBase`/`activeProfile`，凭据类拒绝 |
+| `help <command>`：结构化单命令详情（`--json`） | ✅ 已实现（P1）：**命令目录 `lib/commands.js` 成为唯一事实来源**（分发/`--help`/`help <cmd>` 同源） |
 
 ### J. 回收站（1）：`recycle list`（列表/还原/清空）
 
@@ -117,11 +129,11 @@
 
 夸克没有群聊文件体系，这些**不应算作差距**。
 
-## 五、建议的补齐批次（供用户拍板）
+## 五、建议的补齐批次（P1 已落地，其余待用户拍板）
 
 | 批次 | 内容 | 理由 |
 |---|---|---|
-| **P1** | `share set` / `share list` / `whoami` / `config` / `help <cmd>` | 接口**已实测**，几乎零风险，直接补齐「分享管理 + 诊断」面 |
+| **P1** ✅ | `share set`/`share cancel`/`share list` / `whoami` / `config` / `help <cmd>` | 接口**已实测**，几乎零风险，直接补齐「分享管理 + 诊断」面。**2026-12-04 已落地**：13 条命令、12 条对齐；证据 `2026-12-04T00-40-00Z_share_endpoints.txt` |
 | **P2** | `put` `mkdir` `rm` `mv` `rename` `cp` | 写接口未实测但 bundle 有据；补齐后 quark-cli 才有完整的盘内写能力 |
 | **P3** | `quota` `du` | 纯读，`member`/`file/sort` 已实测，最快见效 |
 | **P4** | `cat` `head` `tail` `grep` `peek` `preview` | 依赖「免下载读取」接口能否拿到内容，未实测，**风险最高** |

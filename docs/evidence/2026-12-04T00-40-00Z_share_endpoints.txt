@@ -1,0 +1,276 @@
+# 夸克 CLI 分享管理端点取证（share set / cancel / list）
+
+capture_time_utc: 2026-12-04T00:40:00Z（本地 2026-12-04 08:40 CST）
+cli_version: 0.1.0（工作树 feat/p1-share，本地提交，未发布）
+scope: 补齐能力面差距表 P1 批次（share / whoami / config / help）所需的接口事实
+
+## 本文件的脱敏口径（逐条可核对）
+
+- **分享 token**：本文件里一律写 `<TOKEN>`（含 share_url 的 /s/<TOKEN> 与 share_id 字段）。
+- **提取码**：写 `<REDACTED>`；本轮**未使用任何真实提取码**。
+- **cookie**：只写**字段名**，不写值。
+- 本文件不含任何真实 cookie 值、提取码、分享 token 的值。
+- 本文件不含任何"建分享/取消分享"的**测试残留**：探测期间在账号里建的测试分享
+  已全部取消（见 §6「实测期间的账号状态变化」）。
+
+## 1. 端点清单（方法 / 路径 / 请求体 / query）
+
+依据：夸克 Web 端 4.6.9 前端 bundle 的**真实调用代码**（原始 bundle 在
+`docs/evidence/raw/`，不进 git；sha256 记在 `2026-12-03T16-27-08Z_fetch_log.txt`）。
+下面每条都给出字节偏移与逐字原文。
+
+### 1.1 `POST /1/clouddrive/share` —— 建分享
+
+- Host：`cloudDriveHost`（= drive-pc.quark.cn）
+- Method：POST，Content-Type: application/json
+- **Body**：`{ fid_list, title, url_type, passcode, expired_type, support_error_code: ["41060"] }`
+- 出处：`share.js` 偏移 **816900..819800** 窗口；`index.js` 偏移 **33800..36400** 窗口
+
+逐字原文（share.js @ 816900 起）：
+
+```
+(t){for(;;)switch(t.n){case 0:return n=e.expiredType,r=e.fids,o=e.passcode,c=e.title,u=e.urlType,
+t.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/share"),
+method:"POST",headers:{"Content-Type":"application/json"},
+data:{fid_list:r,title:c,url_type:u,passcode:o,expired_type:n,support_error_code:["41060"]}});
+case 1:return s=t.v,t.a(2,s.data)}})})}
+```
+
+### 1.2 `GET /1/clouddrive/share/mypage/detail` —— 列我的分享
+
+- Host：`cloudDriveHost`
+- Method：GET
+- **Query**：`_page, _size, _order_field, _order_type, _fetch_total, _fetch_notify_follow, _filter, _share_type`
+  （前端默认值：`_order_field=created_at`、`_order_type=desc`、`_filter=all`、`_share_type="0,1"`）
+- 出处：`share.js` 偏移 **475195**；`index.js` 偏移 **215663**
+
+逐字原文（index.js @ 215663 起）：
+
+```
+function Y(e){var t="".concat(_,"/1/clouddrive/share/mypage/detail"),n=e.page,r=e.size,
+i=e.orderField,o=void 0===i?"created_at":i,s=e.orderType,c=void 0===s?"desc":s,l=e.needTotalNum,
+u=void 0===l?1:l,d=e.fetchNotifyFollow,f=void 0===d?1:d,p=e.tag,h=void 0===p?"all":p;
+return Object(a.b)({url:t,method:"GET",headers:{"Content-Type":"application/json"},
+params:{_page:n,_size:r,_order_field:o||"created_at",_order_type:c||"desc",
+_fetch_total:u,_fetch_notify_follow:f,_filter:h,_share_type:"0,1"}}).then((function(e){var t;return e.data}))}
+```
+
+### 1.3 `POST /1/clouddrive/share/delete` —— 取消分享
+
+- Host：`cloudDriveHost`
+- Method：POST
+- **Body**：`{ share_ids: [<id>, ...] }`（数组，可一次多个）
+- 出处：`share.js` 偏移 **818692**（见 §1.1 的窗口原文）
+
+逐字原文：
+
+```
+function ie(e){return Object(r.b)(this,void 0,this,Object(I().m((function t(){var n,r;return I().w((function(r){
+case 0:return n=e.shareIds,t.n=1,Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,
+"/1/clouddrive/share/delete"),method:"POST",headers:{"Content-Type":"application/json"},
+data:{share_ids:n}});case 1:return r=t.v,t.a(2,r)})})})))}
+```
+
+## 2. 枚举值（bundle 静态事实，逐字照搬）
+
+同一份 bundle 里的枚举定义（index.js 偏移 38404..38479）：
+
+```
+function(e){e[e.public=1]="public",e[e.private=2]="private"}(S||(S={})),
+function(e){e[e.forever=1]="forever",e[e.oneDay=2]="oneDay",e[e.sevenDay=3]="sevenDay",
+e[e.thirtyDay=4]="thirtyDay"}(j||(j={}))
+```
+
+| 字段 | 取值 |
+|---|---|
+| `url_type` | 1=public（公开）/ 2=private（带码） |
+| `expired_type` | 1=forever（永久）/ 2=oneDay / 3=sevenDay / 4=thirtyDay |
+
+前端"建分享"弹窗的**有效期按钮**也对得上（index.js 偏移 2638651）：
+1天 / 7天 / 30天 / 永久有效。
+
+前端只在 `urlType===private` 时才生成 4 位提取码（index.js 偏移 863022）：
+`u.passcode=Object(dn.b)(4)` ⇒ **带码分享的码由前端本地生成**，
+所以本 CLI 采取同款口径：**由使用者自备（--pwd / QUARK_PWD），本 CLI 不生成、不回显**。
+
+## 3. 实测响应形状（真实账号，2026-12-04）
+
+### 3.1 建分享返回的是**异步任务信封**，不是分享对象
+
+`POST /1/clouddrive/share` 的实测响应（值已掩码）：
+
+```
+{
+  "task_id": "<TASK_ID>",
+  "task_sync": true,
+  "task_resp": {
+    "status": 200, "code": 0, "message": "ok",
+    "data": {
+      "task_id": "<TASK_ID>",
+      "event_id": "<EVENT_ID>",
+      "task_type": 8,
+      "task_title": "分享",
+      "status": 2,
+      "created_at": 1796343559245,
+      "finished_at": 1796343559295,
+      "share_id": "<SHARE_ID>",
+      "share": { "expired_timestamp": 1796429959245 },
+      "save_as": { "save_as_select_top_fids": [], "play_guide": 0, "is_pack": "0", "save_as_top_fids": [] },
+      "creation_snapshot": { "success_count": 1, "failed_count": 0 }
+    }
+  }
+}
+```
+
+⇒ **三个坑**（都是这次实测踩出来的）：
+
+1. **分享链接（share_url）不在建分享的响应里**。要拿 `share_id` 去
+   `mypage/detail` 列表回查才拿得到。本 CLI 的 `share set` 就是这么做的
+   （`lib/share-manage.js` 的 `createShare`：建 → 拿 share_id → 回查列表）。
+2. **服务端会用自己的文件名覆盖 body 里的 title**。实测传
+   `title="quark-cli 探测"`，列表里显示的仍是文件名（"重命名对照表.csv"）。
+   ⇒ 本 CLI 的 title 取被分享文件的真实文件名，不给用户一个"能设但设不动"的选项。
+3. `creation_snapshot.failed_count>0` 表示**部分失败**（本 CLI 映射成 errno=9）。
+
+### 3.2 `GET /1/clouddrive/share/mypage/detail` 的响应
+
+```
+{
+  "data": {
+    "notify_follow": { ... },
+    "list": [ { ...一条分享... } ]
+  },
+  "metadata": { "_size": 20, "_page": 1, "_total": 1 }
+}
+```
+
+`list` 元素的**实测字段全集**（41 个）：
+
+```
+title, thumbnail, share_type, share_id, pwd_id, share_url, url_type, passcode,
+first_fid, expired_type, file_num, created_at, updated_at, expired_at,
+update_score, expired_left, expired_days, audit_status, status,
+click_pv, save_pv, download_pv, first_file, path_info, partial_violation,
+violation_cnt, visit_user_count, size, first_layer_file_categories,
+pic_total, video_total, is_all_image_file, is_owner, file_only_num,
+all_file_num, stoken, download_pvlimited
+```
+
+其中 `share_url` 的形态实测是 `https://pan.quark.cn/s/<TOKEN>`（**不带码**；
+带码分享的码在独立的 `passcode` 字段里，4 位）。
+
+### 3.3 `POST /1/clouddrive/share/delete` 的响应
+
+```
+{ "status": 200, "code": 0, "message": "ok", "timestamp": <TS> }
+```
+
+（data 为空对象。）
+
+## 4. 真实账号跑通记录（CLI 层）
+
+以下命令均用**用户自己的账号**执行，退出码与关键输出现算现写。
+
+### 4.1 `quark share list --json`（只读）
+
+```
+{ "ok": true,
+  "shares": [ { "index": 1, "shareId": "<SHARE_ID>",
+                 "link": "https://pan.quark.cn/s/<TOKEN>",
+                 "title": "夸克网盘使用指南.pdf",
+                 "urlType": "private", "hasPasscode": true,
+                 "expiredType": 2, "expiredLabel": "1天后失效",
+                 "expiredAt": "2026-12-05T15:59:59.000Z",
+                 "fileCount": 1, "size": 666920,
+                 "status": 1, "auditStatus": 4, "visitCount": 0 } ],
+  "count": 1, "total": 1, "page": 1, "hasMore": false, "source": "quark-web-api" }
+exit=0
+```
+
+⇒ 输出里**没有提取码**（`hasPasscode: true` 只给布尔），**没有 stoken**。
+
+### 4.2 `quark share set <path> --expire-days 1 --yes --json`（写）
+
+```
+{ "ok": true,
+  "path": "/来自：分享/《…》894集完(1)/重命名对照表.csv",
+  "fid": "<FID>", "title": "重命名对照表.csv", "type": "file",
+  "urlType": "public", "hasPasscode": false,
+  "expiredType": 2, "expiredLabel": "1天后失效", "expireDays": 1,
+  "success": true, "shareId": "<SHARE_ID>", "taskId": "<TASK_ID>",
+  "link": "https://pan.quark.cn/s/<TOKEN>", "resolved": true,
+  "createdCount": 1, "failedCount": 0,
+  "expiredAt": "2026-12-05T15:59:59.000Z", "status": 1, "auditStatus": 0 }
+exit=0
+```
+
+`resolved: true` = **回查列表成功拿到了分享链接**（对应 §3.1 的坑 ①）。
+
+### 4.3 `quark share cancel <shareId> --json`（写）
+
+```
+{ "ok": true, "cancelled": ["<SHARE_ID>"], "count": 1,
+  "source": "quark-web-api", "raw": { "status": 200, "code": 0 } }
+exit=0
+```
+
+### 4.4 `quark whoami --json` / `quark config --json`（只读）
+
+```
+whoami → { "ok": true, "loggedIn": true, "cookie": "***set***",
+            "cookieSource": "config", "profile": "default",
+            "account": { "memberType": "SUPER_VIP", "accStatus": 0,
+                         "useCapacity": 124402947811,
+                         "totalCapacity": 6597069766656 } }
+exit=0
+
+config → { "ok": true, "configFile": "<D 盘路径>/config.json",
+            "activeProfile": "default", "profile": "default",
+            "cookie": "***set***", "cookieSource": "config",
+            "profiles": [ { "profile": "default", "cookie": "***set***" } ] }
+exit=0
+```
+
+## 5. 顺带修正的一条既有结论
+
+**差距表原先说「bundle 里没看到 mkdir 类端点 → 需确认」——这是错的。**
+
+在同一个 bundle 里找到了建目录端点（index.js 偏移 33800..36400 窗口）：
+
+```
+function J(e){...Object(i.b)({url:"".concat(a.a.cloudDriveConfig.cloudDriveHost,"/1/clouddrive/file"),
+method:"POST",headers:{"Content-Type":"application/json"},
+data:{pdir_fid:n,file_name:r,dir_path:s,dir_init_lock:l}});...}
+```
+
+⇒ `POST /1/clouddrive/file` body `{pdir_fid, file_name, dir_path, dir_init_lock}` 就是
+**建目录**端点（另有 `POST /1/clouddrive/file/rename` body `{fid, file_name}`、
+`POST /1/clouddrive/file/move` body `{action_type, to_pdir_fid, filelist, exclude_fids}`、
+`POST /1/clouddrive/file/delete` body `{action_type, filelist, exclude_fids}`）。
+⇒ 差距表 P2 批次（put/mkdir/rm/mv/rename/cp）的接口依据**齐了**，
+不再需要"bundle 没看到"这种未经检索的判断。
+
+## 6. 实测期间的账号状态变化（实物清单）
+
+| # | 动作 | 落点 | 状态 |
+|---|---|---|---|
+| 1 | 探测建分享（title="quark-cli 探测"） | 我的分享 | **已取消** |
+| 2 | 探测建分享（roundtrip） | 我的分享 | **已取消** |
+| 3 | CLI `share set` 建分享 | 我的分享 | **已取消** |
+
+取消后 `quark share list` 的 `total` 回到 **1**（用户此前自己建的那 1 条带码分享，
+本轮**未触碰**）。⇒ 本轮在网盘侧**没有留下任何残留**。
+
+本地新增文件：仅本证据文件与工作树里的源码/测试改动；
+探测脚本（`.tmp/p1-probe-share*.js`、`.tmp/p1-extract*.js`）在 `.tmp/` 下（gitignore，不入库）。
+
+## 7. 仍然成立的限制
+
+1. **建分享是异步任务**：`task_sync=true` 时响应里已带最终结果，但 `share_id`
+   仍需从 `task_resp.data` 里取；链接要回查列表。
+2. **服务端覆盖 title**：本 CLI 不提供"自定义分享标题"选项（设了也不生效）。
+3. **提取码由使用者自备**：本 CLI 不生成、也不回显提取码；
+   带码分享（`url_type=2`）需要自备 4 位 `[A-Za-z0-9]` 码。
+4. **审计状态会异步变化**：新建分享当场 `audit_status=0`，稍后列表里可能变成 4
+   （本轮观测到的变化，与上一轮结论一致：该值属于分享的合规审核状态，与账号是否被封无关）。
+5. **分享管理端点只在网页版会话下验证过**（本轮用网页版登录会话实测）。

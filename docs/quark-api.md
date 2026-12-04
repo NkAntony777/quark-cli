@@ -350,6 +350,7 @@
 | `GET /1/clouddrive/file/download` | **不存在该 GET 形态**。bundle 只有 POST，且参数是 `fids[]` 而非 `file_id` |
 | `file/info/path_list` 的 body 字段名 | **未找到**：4.6.9 Web bundle 里只有 API 封装（`share.js` 偏移 480052，导出名 `p`），无调用点 |
 | `file/system_path` 用于“路径→fid” | **不成立**：它是上传初始化接口（body `{scene, upload_mode, init}`） |
+| 建目录端点 | **已找到**（2026-12-04 修正）：`POST /1/clouddrive/file` body `{pdir_fid, file_name, dir_path, dir_init_lock}`，见 §16.1 |
 | 通用“路径→fid”函数 | **不存在**（`byPath`/`PathBy` 无命中）；只能用 `file/sort` 逐层遍历 |
 | `file/download` 是否需要 Referer | bundle **未设置**任何 referer/header；未实测直链（无登录态，无法取得真实 URL） |
 | `file/v2/info/list` 响应里是否有 md5/hash 字段 | **未确认**：bundle 只取 `data.data` 数组，未逐字段读取；`hash_info` 关键字在 bundle 中 0 命中 |
@@ -380,6 +381,45 @@
 | `docs/evidence/2026-12-03T16-27-08Z_stage12_task_member.txt` | task 状态枚举 / member 字段 |
 | `docs/evidence/2026-12-03T17-50-09Z_stoken_placement.txt` | stoken 放请求体 vs 放请求头的**原始响应**（pwd_id/stoken 全掩码，未用真实提取码） |
 | `scripts/evidence/*.mjs` | 可复现上述证据的提取/探测脚本（原 `docs/_tmp_*.mjs`，已移入 scripts/evidence/） |
+
+---
+
+## 16. 分享管理三端点（2026-12-04 真实账号实测 + bundle 原文）
+
+> 证据：`docs/evidence/2026-12-04T00-40-00Z_share_endpoints.txt`（含逐字原文与字节偏移）。
+
+| 端点 | 方法 | 请求 | 说明 |
+|---|---|---|---|
+| `/1/clouddrive/share` | POST | body `{fid_list, title, url_type, passcode, expired_type, support_error_code:["41060"]}` | 建分享；**返回异步任务信封** |
+| `/1/clouddrive/share/mypage/detail` | GET | query `_page,_size,_order_field,_order_type,_fetch_total,_fetch_notify_follow,_filter,_share_type` | 列我的分享；`data.list[]` + `metadata._total` |
+| `/1/clouddrive/share/delete` | POST | body `{share_ids:[<id>...]}` | 取消分享（可一次多个） |
+
+**枚举**（bundle 逐字照搬）：`url_type` 1=public / 2=private；
+`expired_type` 1=forever / 2=oneDay / 3=sevenDay / 4=thirtyDay。
+
+**实测踩出来的三个坑**：
+
+1. **建分享的响应不是分享对象**：是 `{task_id, task_sync, task_resp:{status,code,data:{share_id,...}}}`。
+   **分享链接 `share_url` 不在里面** —— 要拿 `share_id` 去 `mypage/detail` 回查。
+2. **服务端会用自己的文件名覆盖 body 里的 `title`**（实测传 title 无效）。
+3. **带码分享的提取码由前端本地生成**（4 位）再放进 `passcode`；
+   ⇒ 本 CLI 改为「使用者自备」，不生成、不回显。
+
+`list[]` 元素的实测字段全集（41 个）见 §16 证据文件；其中 `share_url` 形态是
+`https://pan.quark.cn/s/<token>`（**不带码**，码在独立的 `passcode` 字段）。
+
+### 16.1 顺带修正：建目录端点其实**存在**
+
+原先 §13 里"没找到 mkdir 类端点"的判断是错的。bundle 里有：
+
+| 端点 | 方法 | body |
+|---|---|---|
+| `/1/clouddrive/file` | POST | `{pdir_fid, file_name, dir_path, dir_init_lock}` —— **建目录** |
+| `/1/clouddrive/file/rename` | POST | `{fid, file_name}` |
+| `/1/clouddrive/file/move` | POST | `{action_type, to_pdir_fid, filelist, exclude_fids}` |
+| `/1/clouddrive/file/delete` | POST | `{action_type, filelist, exclude_fids}` |
+
+出处：`index.js` 偏移 33800..36400 窗口（与 §16.1 同一窗口内）。
 
 ---
 

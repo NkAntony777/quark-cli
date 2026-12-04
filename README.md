@@ -97,8 +97,15 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 | `error` | `quark error <code>` | 离线查结构化错误码 |
 | `login` | `quark login [--qr]` | 写入登录态。默认从环境变量或标准输入读（**不接受命令行明文 Cookie**）；`--qr` 走扫码登录（起专用 Chrome + CDP 读全部 cookie） |
 | `profile` | `quark profile` | 列出 profile（Cookie 掩码） |
+| `share` | `quark share set <path> [--pwd CODE] [--expire-days N] [--yes] | quark share cancel <shareId>... | quark share list` | 分享管理：建 / 取消 / 列我的分享。**顶层命令 + 三动作，缺省动作 = `list`**（与 bdp 同口径）。建分享走 `--yes` 闸门；提取码由使用者自备（`--pwd` / `QUARK_PWD`），本 CLI 不生成也不回显 |
+| `whoami` | `quark whoami` | 当前登录态、profile 与账号信息（会员等级 / 容量）。凭证明文永不出现 |
+| `config` | `quark config | quark config --set <key> <value>` | 查看配置 / 改可写项（`userAgent` / `apiBase` / `activeProfile`）。**凭据类键拒绝 `--set`**，必须走 `quark login` |
+| `help` | `quark help [command]` | 总览 / 单命令详情页（NOTE → USAGE → OPTIONS → EXAMPLES）。`quark <cmd> --help` 等价于 `quark help <cmd>` |
 
-全局选项：`--json`（输出 JSON 信封）、`--no-meta`、`--profile NAME`、`--verbose`、`--help`、`--version`。
+全局选项：`--json`（输出 JSON 信封）、`--no-meta`、`--profile NAME`、`--verbose`、`--quiet`、`--json-file`、`--help`、`--version`。
+
+> 命令目录（`lib/commands.js`）是**唯一事实来源**：分发、`--help`、`help <cmd>` 读同一份，
+> 不会再出现"帮助里写了、代码里没有"的选项。
 
 ## 输出信封
 
@@ -218,6 +225,14 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
   - 实测记录：`docs/evidence/2026-12-04T00-05-00Z_direct_download_fix.txt`。
 - **不能转存自己创建的分享**：夸克硬规则（远端 `41017`，前端直接隐藏转存按钮）。
   真实转存需要**别的账号**创建的分享；自有分享会如实报 `errno=17`。
+- **建分享是异步任务**：`POST /share` 返回的是 `{task_id, task_sync, task_resp}` 任务信封，
+  **分享链接不在响应里** —— 本 CLI 拿 `share_id` 去 `share/mypage/detail` 回查（实测 `resolved:true`）。
+  取不到链接时不会假装成功：`link` 为空串并如实说明。
+- **服务端会覆盖分享标题**：实测传 `title` 无效（服务端用自己的文件名），故本 CLI
+  **不提供"自定义分享标题"选项**（给了也不生效）。
+- **分享提取码由使用者自备**：前端是本地生成 4 位码再放进请求体；本 CLI 改为
+  「自备（`--pwd` / `QUARK_PWD`）、不生成、不回显」，带码分享时 `url_type=2`。
+- **分享管理的接口只在网页版会话下验证过**（本轮实测用的是网页版登录会话）。
 
 ## 与 bdp 的差异（口径对齐的具体位置）
 
