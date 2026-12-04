@@ -1,0 +1,60 @@
+# 发版资产：skill zip 重建（0.2.0 release asset）
+# capture_time_utc: 2026-12-04T09:41:57Z
+# node: v24.20.0  platform: win32
+#
+# ⚠️ 本次**只重建仓内资产**：不打 tag、不建 release、不 npm publish
+#    （发版是另一件事、由另行授权的流程执行；此记录只覆盖 zip 资产本身）。
+
+## ① 为什么必须重建（不一致是实测结论，不是推断）
+
+- 仓内旧 zip 的 sha256 = 090acef4b9fc4a4ac9aba9ff59b4286f7ec3072faf4a35455f32d37a2f7219f6（23993 B），
+  它最后一次被重建是在提交 92236b5（fix(review-r1)）。
+- 其后的提交 8316e90（fix(review-r2)）改写了 skills/quark/ 下 3 个文档，但**没有重建 zip**。
+- 逐文件比对（解包后按 sha256 比对）：仓内 8 个文件里 **3 个与 zip 内不一致**
+  ⇒ 仓里的 zip 与仓里的源目录**不是同一份内容**。
+- 差异是**实质口径差异**，不是排版噪声：
+  - 旧 zip：把 md5 当作本地明文 MD5，并称 cp 两端 md5「跨端不可比」；
+  - 现仓内：md5 = 网盘声明的**混淆值**，localMd5 = 本地明文，
+    cp 两端**同口径可比**（输出 md5 / srcMd5 / md5Match），校验仍以 size 为准。
+- 若直接把旧 zip 当 release 资产上传，资产内容会与 release notes 的 md5 口径
+  **互相矛盾**（notes 写混淆值口径，资产写明文口径）⇒ 必须先重建再上传。
+
+## ② 新 zip 资产
+
+  path   : skills/quark-skill.zip
+  bytes  : 24432
+  sha256 : c77938d681093c9158372a344a7c9a272294d3f8f35799e74cf27a9c75b468e1
+  files  : 8
+  复现命令: npm run build:skill
+
+## ③ skills/quark/ 逐文件清单（sha256 全量，与 zip 内一一对应）
+
+  quark/README.md                  3539 B  a39a605a19f54a030f700bfd9f73dafa8d7db4f7257633be05c1c38ef061eedb
+  quark/SKILL.md                  14970 B  2434e5ae993f422a086a2ff247d1ed710c8c1b1a889ca9a2736a7600b673be8c
+  quark/reference/authentication.md 4327 B  d6490d55bb375d7844c1623dc4de989294d92fcc284cd7be8eb3ec634c5bbd75
+  quark/reference/commands.md      9651 B  ce049ccfc81482dcb5ad3cbe8dcd5063f5bb942f244babf07655616639d454a6
+  quark/reference/examples.md       4196 B  c9889b103961c079c8aea1371fa2ba3446a2521ae9c22f81f122b6730a26e26e
+  quark/reference/troubleshooting.md 4122 B  56ee735ef2ed1489c6295fefd8806ab16c86e610f1a37d36a80963921e1eccbf
+  quark/scripts/setup.ps1           2188 B  43352534f77122e5795b78831bd87d0683f5e16e61afad2e5ac433aca13f01ee
+  quark/scripts/setup.sh            2012 B  771c39eebfb51dbfaf5d9f45d9b42dff3553860ee6f6393d70a290db35fe6812
+
+## ④ 一致性复验（重建后当场实测）
+
+- 解包后逐文件 sha256 比对：8/8 一致；差异文件数 = 0。
+- zip 二进制**原始字节**扫描（不解包）：是否含本机 Windows 用户名 = 否；
+  是否含本机绝对路径前缀 = 否。
+- 说明：zip 是**二进制**资产，上面的「文本扫描查不到」不等于「文件里没有」，
+  所以这里按**原始字节**再扫一遍。
+
+## ⑤ 与旧记录的对照
+
+- 旧记录：2026-12-04T06-45-34Z_release_prep_0_2_0.txt 的 ⑤ 节（sha256 090acef4...）
+  —— 该记录**保持原样不改**（它是那个时点的真实快照，不做追溯性改写），
+  zip 资产以**本记录**为准。
+
+## ⑥ 发布边界（不变）
+
+- skills/ **不在 npm 发布产物**里：package.json 的 files =
+  ["bin/", "lib/", "scripts/check-evidence.js"]，
+  加上 npm 自动带的 README/LICENSE/package.json 共 38 个文件。
+- zip 只作为 **GitHub release 资产**分发（随 release 下载），不随 npm 走。
