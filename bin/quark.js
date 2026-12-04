@@ -25,6 +25,7 @@ const { createClient } = require("../lib/api");
 const shareLib = require("../lib/share");
 const shareManage = require("../lib/share-manage");
 const writeOps = require("../lib/write-ops");
+const statsLib = require("../lib/stats");
 const commandsLib = require("../lib/commands");
 const filesLib = require("../lib/files");
 const downloadLib = require("../lib/download");
@@ -767,6 +768,45 @@ async function cmdRename(args, ctx) {
   return 0;
 }
 
+
+// ── quota / du：容量统计 ───────────────────────────────────────────────
+async function cmdQuota(args, ctx) {
+  const { client, cred } = makeClient(args.flags);
+  assertLoggedIn(cred);
+  const result = await statsLib.quota(client);
+  emit(result, Object.assign({}, ctx, {
+    text: (r) => {
+      console.log("总空间: " + r.total + " B");
+      console.log("已用:   " + r.used + " B (" + r.ratio + "%)");
+      console.log("剩余:   " + r.free + " B");
+      if (r.memberType) console.log("会员:   " + r.memberType);
+    },
+  }));
+  return 0;
+}
+
+async function cmdDu(args, ctx) {
+  const p = args.positional[0] || "/";
+  const { client, cred } = makeClient(args.flags);
+  assertLoggedIn(cred);
+  const result = await statsLib.du(client, {
+    path: p,
+    depth: Number(args.flags.depth) || undefined,
+    top: Number(args.flags.top) || 0,
+    maxFiles: Number(args.flags["max-files"]) || undefined,
+  });
+  emit(result, Object.assign({}, ctx, {
+    text: (r) => {
+      console.log(r.path + "  共 " + r.files + " 个文件 / " + r.dirs + " 个目录 / " + r.bytes + " B");
+      for (const c of r.top || []) {
+        console.log("  " + c.bytes + " B	" + c.path);
+      }
+      if (r.truncated) console.log("（已到遍历上限，结果不完整）");
+    },
+  }));
+  return 0;
+}
+
 // ── whoami：当前登录态 / profile / 账号信息 ─────────────────────────────
 async function cmdWhoami(args, ctx) {
   const cred = config.resolveCredentials(args.flags.profile);
@@ -991,6 +1031,8 @@ async function main(argv) {
     case "rm": return cmdRm(args, ctx);
     case "mv": return cmdMv(args, ctx);
     case "rename": return cmdRename(args, ctx);
+    case "quota": return cmdQuota(args, ctx);
+    case "du": return cmdDu(args, ctx);
     case "whoami": return cmdWhoami(args, ctx);
     case "config": return cmdConfig(args, ctx);
     case "help": return cmdHelp(args, ctx);

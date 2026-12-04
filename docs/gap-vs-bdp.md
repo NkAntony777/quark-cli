@@ -7,16 +7,16 @@
 > 计数可复算：bdp 侧从 `baiduwangpan-cli/bin/bdp.js` 的 `^cmds.<name> =` 去重抽取（41 条）；
 > quark-cli 侧从本仓 `bin/quark.js` 的命令分发抽取（9 条）。分类覆盖 41/41、无重复。
 
-## 计数（现算，2026-12-04，P1 + P2 两批落地后重算）
+## 计数（现算，2026-12-04，P1 + P2 + P3 三批落地后重算）
 
 | 项 | 数 |
 |---|---|
 | bdp 顶层命令（`bin/bdp.js` 的 `cmds.*` 去重计数） | **41** |
-| quark-cli 命令（本仓 `lib/commands.js` 命令目录） | **17**（初始 9 → P1 +4 → P2 +4） |
-| 其中与 bdp 同名同义、已对齐 | **16**（初始 8 → P1 +4 → P2 +4） |
+| quark-cli 命令（本仓 `lib/commands.js` 命令目录） | **19**（初始 9 → P1 +4 → P2 +4 → P3 +2） |
+| 其中与 bdp 同名同义、已对齐 | **18**（初始 8 → P1 +4 → P2 +4 → P3 +2） |
 | quark-cli 独有（bdp 无等价物） | **1**（`verify`） |
 | 百度群聊专有（夸克无对应能力，N/A） | **7** |
-| 夸克侧**待补齐** | **18**（初始 26 → P1 补 4 → P2 补 4） |
+| 夸克侧**待补齐** | **16**（初始 26 → P1 补 4 → P2 补 4 → P3 补 2） |
 | **夸克侧无对应接口**（不是差距，是后端没有） | **1**（`cp`） |
 
 > 计数口径：quark-cli 侧从 `lib/commands.js` 的命令目录取（**唯一事实来源**，
@@ -43,6 +43,8 @@
 | `rm` | `rm <path> [...] [--dry-run] [--yes]` | **P2 已补齐**：批量逐条独立；部分失败 → `ok:false` + `reason:partial-failure` + 退出码 9；**删网盘根目录被拒**；夸克侧删除是异步任务，本 CLI 轮询到终态才报成功 |
 | `mv` | `mv <src> <dst> [--yes]` | **P2 已补齐**：顶层 `src/dst/op/renamed/raw`（与 bdp 同构） |
 | `rename` | `rename <path> <新名> [--yes]` | **P2 已补齐**：**默认只预览**（`dryRun:true`），加 `--yes` 才真改（与 bdp 同口径）；顶层 `dryRun/total/succeeded/failed/results[]` |
+| `quota` | `quota` | **P3 已补齐**：顶层 `total/used/free/ratio/username`（+ `memberType`）。⚠️ 夸克不返回昵称，`username` 恒为空 |
+| `du` | `du [path] [--depth N] [--top N]` | **P3 已补齐**：递归统计各文件 size 之和（**不是**磁盘占用）；`--top` 返回最大的 N 个子目录 |
 
 ## 二、quark-cli 独有（1）
 
@@ -70,12 +72,15 @@
 | `GET /1/clouddrive/file/info`（已实测可用） | 可拿元数据 |
 | `GET /1/clouddrive/doc/previewnew`、`/1/clouddrive/pdf/preview`、`/1/clouddrive/archive/preview_tree`、`/1/clouddrive/file/advanced_preview`（bundle 已见） | 未实测，是否能拿到**内容**待验 |
 
-### C. 统计类（2）：`quota` `du`
+### C. 统计类（2）：`quota` `du` —— ✅ **P3 已补齐**
 
 | 夸克侧接口依据 | 状态 |
 |---|---|
-| `GET /1/clouddrive/member`（已实测，含 `total_capacity` / `use_capacity`） | 可实现 |
-| `du`：递归 `file/sort` 汇总（已实测可用） | 可实现 |
+| `GET /1/clouddrive/member`（**已实测**，含 `total_capacity` / `use_capacity`） | ✅ 已实现（P3）。⚠️ member **不返回昵称** ⇒ `username` 恒为空串 |
+| `du`：递归 `file/sort` 汇总（**已实测**） | ✅ 已实现（P3）。统计的是**各文件 size 之和**，不是磁盘占用 |
+
+⇒ 证据见 `docs/evidence/2026-12-04T01-35-00Z_stats.txt`，含一条**交叉验证**：
+du 遍历累加的字节数与 quota 的 `used` **逐字节相等**（两条独立路径互证）。
 
 ### D. 分享管理（2）：`share set` `shared list` —— ✅ **P1 已补齐**
 
@@ -142,7 +147,7 @@
 | **P1** ✅ | `share set`/`share cancel`/`share list` / `whoami` / `config` / `help <cmd>` | 接口**已实测**，几乎零风险，直接补齐「分享管理 + 诊断」面。**2026-12-04 已落地**：13 条命令、12 条对齐；证据 `2026-12-04T00-40-00Z_share_endpoints.txt` |
 | **P2** ✅ | `mkdir` `rm` `mv` `rename`（+`put` 见 P2b） | **2026-12-04 已落地**：17 条命令、16 条对齐。四个端点均**真实账号实测**过，证据 `2026-12-04T01-05-00Z_write_endpoints.txt`。`cp` 除外（夸克无接口） |
 | **P2b** ⏳ | `put`（上传） | 上传链四步（pre → OSS 直传 → auth → finish）本轮**未实测** ⇒ 不写进实现；待实测后单独做 |
-| **P3** | `quota` `du` | 纯读，`member`/`file/sort` 已实测，最快见效 |
+| **P3** ✅ | `quota` `du` | **2026-12-04 已落地**：纯读，`member`/`file/sort` 均已实测。证据 `2026-12-04T01-35-00Z_stats.txt` |
 | **P4** | `cat` `head` `tail` `grep` `peek` `preview` | 依赖「免下载读取」接口能否拿到内容，未实测，**风险最高** |
 | **P5** | `serve --mcp` | Agent 接入面；独立于网盘，可单独做 |
 | **P6** | `index` + `ask` | 本地索引，能力显著但工作量不小 |

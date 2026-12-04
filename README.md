@@ -102,6 +102,8 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 | `rm` | `quark rm <路径> [...] [--dry-run] [--yes]` | 删除（批量，逐条独立）。删除**不可逆**，必须 `--yes`；部分失败 → `ok:false` + `reason:partial-failure` + 退出码 9；拒绝删网盘根目录 |
 | `mv` | `quark mv <源路径> <目标目录> [--yes]` | 移动。顶层 `src`/`dst`/`op`/`renamed`/`raw`（与 bdp 同构） |
 | `rename` | `quark rename <网盘内路径> <新名字> [--yes]` | 改名（只改名字，不跨目录；跨目录用 `mv`）。**默认只预览**，加 `--yes` 才真改（与 bdp 同口径） |
+| `quota` | `quark quota` | 账号容量（总 / 已用 / 剩余 / 占比 / 会员等级）。数据来自 member 接口的 `total_capacity`/`use_capacity`（权威字节数）。夸克**不返回昵称**，故 `username` 恒为空串 |
+| `du` | `quark du [path] [--depth N] [--top N]` | 目录占用统计（递归，找空间大户）。统计的是**各文件 size 之和**，不是磁盘占用；触顶时 `truncated=true` |
 | `whoami` | `quark whoami` | 当前登录态、profile 与账号信息（会员等级 / 容量）。凭证明文永不出现 |
 | `config` | `quark config | quark config --set <key> <value>` | 查看配置 / 改可写项（`userAgent` / `apiBase` / `activeProfile`）。**凭据类键拒绝 `--set`**，必须走 `quark login` |
 | `help` | `quark help [command]` | 总览 / 单命令详情页（NOTE → USAGE → OPTIONS → EXAMPLES）。`quark <cmd> --help` 等价于 `quark help <cmd>` |
@@ -110,6 +112,9 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 
 > 命令目录（`lib/commands.js`）是**唯一事实来源**：分发、`--help`、`help <cmd>` 读同一份，
 > 不会再出现"帮助里写了、代码里没有"的选项。
+
+当前共 **19** 条命令（与 bdp 同名同义的 **18** 条 + 本 CLI 独有的 `verify`），
+逐条对照见 [`docs/gap-vs-bdp.md`](docs/gap-vs-bdp.md)。
 
 ## 输出信封
 
@@ -248,6 +253,8 @@ Get-Content -LiteralPath D:\path\to\cookie.txt | node bin/quark.js login
 - **夸克没有"复制"接口**：bundle（约 7 MB 原文）检索 `file/copy` / `copy_file` **0 命中** ⇒
   本 CLI **不提供 `cp`**；现实替代路径是 `get` + `put`（下载再上传，`put` 待实测）。
 - **改名接口的响应是空对象**：成功与否要再查一次列表确认，不能只看响应体。
+- **夸克的 member 接口不返回昵称**：`quota` 的 `username` 恒为空字符串（本 CLI 不编造）。
+- **`du` 不是磁盘占用**：是各文件 `size` 之和（夸克的 size 是文件字节数，目录 size 为 0）。
 
 ## 与 bdp 的差异（口径对齐的具体位置）
 

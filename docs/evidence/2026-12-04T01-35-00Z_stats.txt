@@ -1,0 +1,120 @@
+# 夸克 CLI 容量统计取证（quota / du）
+
+capture_time_utc: 2026-12-04T01:35:00Z（本地 2026-12-04 09:35 CST）
+cli_version: 0.1.0（工作树 feat/p3-stats，本地提交，未发布）
+scope: 能力面差距表 P3 批次（quota / du）
+
+## 本文件的脱敏口径
+
+- **分享 token** 写 `<TOKEN>`；**提取码** 写 `<REDACTED>`；**cookie** 只写字段名。
+- 本文件不含任何真实 cookie 值、提取码、分享 token 的值。
+- 容量数字是**账号容量**（非敏感），保留原值以便复核。
+
+## 1. quota 的接口依据
+
+`GET /1/clouddrive/member`（**已实测**）。
+
+**实测响应字段全集**（21 个）：
+
+```
+member_type, image_backup, uhx6, deep_recycle_stat, created_at, member_info,
+acc_status, secret_use_capacity, super_vip_exp_at, use_capacity, video_backup,
+extend_capacity_composition, is_new_user, member_status, secret_total_capacity,
+subscribe_pay_channel_map, exp_at, subscribe_status_map, total_capacity
+```
+
+### 1.1 容量字段的语义（实测对照）
+
+| 字段 | 实测值 | 含义 |
+|---|---|---|
+| `total_capacity` | 6597069766656 | **权威总容量（字节）** |
+| `use_capacity` | 124402947811 | **权威已用（字节）** |
+| `secret_total_capacity` | 6597069766656 | 与 `total_capacity` **同值**的另一个别名 |
+| `secret_use_capacity` | 124402947811 | 与 `use_capacity` **同值**的另一个别名 |
+| `member_type` | SUPER_VIP | 会员等级 |
+| `acc_status` | 0 | 账号状态（0 = 正常） |
+| `extend_capacity_composition` | {} | 扩展容量构成（本账号为空） |
+
+⇒ 本 CLI 取 `total_capacity` / `use_capacity`（不取 secret_* 别名），口径写死在
+`lib/stats.js`。
+
+### 1.2 一条**否定结论**：member **不返回昵称**
+
+实测：响应里**没有** `nickname`，也没有 `nick_name`（21 个字段里都没有）。
+⇒ bdp 的 `quota.username` 在夸克侧**拿不到**。本 CLI 的 `username` 恒为**空字符串**，
+**不编造、不从别处猜**。
+
+## 2. du 的接口依据
+
+`GET /1/clouddrive/file/sort` 递归下钻（复用 `lib/files.js` 的逐段定位与分页）。
+
+⚠️ **du 统计的是「各文件 size 之和」，不是磁盘占用**：
+夸克的 `size` 是文件字节数，**目录的 size 为 0**；不做块对齐/稀疏文件修正。
+
+## 3. 真实账号跑通记录
+
+### 3.1 `quark quota --json`
+
+```
+{ "ok": true,
+  "total": 6597069766656,
+  "used": 124402947811,
+  "free": 6472666818845,
+  "ratio": 1.89,
+  "username": "",
+  "memberType": "SUPER_VIP" }
+exit=0
+```
+
+### 3.2 `quark du "/" --top 5 --json`
+
+```
+{ "ok": true,
+  "path": "/",
+  "files": 1879,
+  "dirs": 8,
+  "bytes": 124402947811,
+  "truncated": false,
+  "top": [
+    { "path": "/来自：分享", "bytes": 124335251004 },
+    { "path": "/来自：分享/《…》894集完(1)", "bytes": 5817273382 },
+    { "path": "/来自：分享/《…》894集完", "bytes": 5817273382 },
+    { "path": "/来自：分享/《…》894集完(1)/001-500", "bytes": 3233217154 },
+    { "path": "/来自：分享/《…》894集完/001-500", "bytes": 3233217154 } ] }
+exit=0
+```
+
+### 3.3 一条**交叉验证**（本轮最有价值的一条）
+
+`du` 遍历累加出的 `bytes = 124402947811`
+与 `quota` 里 member 声明的 `used = 124402947811`
+**逐字节相等**。
+
+⇒ 两条**互相独立**的路径（① member 接口声明 ② file/sort 逐层遍历累加）
+给出同一个已用容量 ⇒ 说明：
+- `use_capacity` 确实是权威值；
+- 遍历**没有漏项**（1879 个文件全都在，`truncated=false`）；
+- 本账号的网盘里**没有夸克侧不计入 use_capacity 的隐藏占用**。
+
+这比单跑任一条都强 —— 它同时验证了 member 字段与 file/sort 两条接口。
+
+## 4. 遍历规模与耗时
+
+| 项 | 值 |
+|---|---|
+| 文件数 | 1879 |
+| 目录数 | 8 |
+| 耗时 | 4588 ms（约 4.6 s） |
+| 是否触顶 | 否（`truncated=false`） |
+
+⇒ 深度 8 / 20000 文件的上限**足够覆盖本账号**；更大的账号会被 `truncated=true` 标出
+（输出里明确说明"结果不完整"，不假装完整）。
+
+## 5. 仍然成立的限制
+
+1. **member 不返回昵称** ⇒ `username` 恒为空串。
+2. **du 不是磁盘占用**：是各文件 `size` 之和（夸克的 size 是文件字节数）。
+3. **du 会遍历目录树**：默认上限 20000 文件 / 8 层；触顶时 `truncated=true`。
+   ⇒ 这是"统计自己网盘"的读操作，不涉及批量抓取**正文**。
+4. 容量口径取自 `total_capacity`/`use_capacity`；若夸克将来改用 `secret_*` 为准，
+   本 CLI 需要跟改（口径已写死在 `lib/stats.js` 一处）。
